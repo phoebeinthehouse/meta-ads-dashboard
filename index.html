@@ -632,7 +632,11 @@ function parseAdName(name){
 }
 
 function rowIdentity(rawName,campaign,source){
-  const name=String(rawName||'').trim().split('_').map(t=>t.trim()).join('_');
+  const trimmedName=String(rawName||'').trim();
+  const mappedName=source==='Amazon'&&trimmedName==='p11bfcm12685-CREATIVE'
+    ? 'PCO_vdo_p11bfcm12685_Sarah'
+    : trimmedName;
+  const name=mappedName.split('_').map(t=>t.trim()).join('_');
   const person=parsePerson(name)||UNCLASSIFIED;
   const product=parseProduct(name)||UNCLASSIFIED;
   const parsedAd=parseAdName(name);
