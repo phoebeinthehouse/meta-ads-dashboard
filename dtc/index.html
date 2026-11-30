@@ -208,7 +208,7 @@ tr:last-child td{border-bottom:none;}tr:hover td{background:var(--surface2);}
   <svg width="20" height="20" viewBox="0 0 20 20" fill="none" style="animation:spin 1s linear infinite">
     <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="2" stroke-dasharray="25 13" opacity=".6"/>
   </svg>
-<div style="max-width:1200px;margin:12px auto;padding:0 1.5rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="dtcFile" type="file" accept=".csv,text/csv" aria-label="RAW CSV"><input id="dtcURL" type="url" class="date-input" placeholder="승인된 RAW API URL" aria-label="RAW API URL"><button class="apply-btn" onclick="loadData()">Load RAW</button><span id="dtcStatus" class="note"></span></div>
+<div style="max-width:1200px;margin:12px auto;padding:0 1.5rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="dtcFile" type="file" accept=".csv,text/csv" aria-label="RAW CSV"><input id="dtcURL" type="url" class="date-input" placeholder="승인된 RAW API URL" aria-label="RAW API URL"><button class="apply-btn" onclick="loadData()">Load RAW</button><span id="dtcStatus" class="note"></span><input id="dtcImageFile" type="file" accept=".csv,text/csv" aria-label="소재 이미지 목록 CSV"><input id="dtcImageURL" type="url" class="date-input" placeholder="승인된 이미지 목록 API URL"><button class="apply-btn" onclick="loadImageIndex()">Load Images</button><span id="dtcImageStatus" class="note"></span></div>
 </div>
 <div id="loadError" style="display:none;max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:#FAEEDA;border-radius:8px;font-size:13px;color:#633806;"></div>
 <div id="reconcileSummary" hidden style="max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:var(--surface2);border-radius:8px;font-size:13px;"></div>
@@ -396,7 +396,26 @@ tr:last-child td{border-bottom:none;}tr:hover td{background:var(--surface2);}
 </div>
 
 <script>
-function getAdImg(){return '';}
+let DTC_IMAGES=new Map();
+function getAdImg(adName){return DTC_IMAGES.get(String(adName||'').trim())||'';}
+function loadImageRows(data){
+ if(!Array.isArray(data))throw Error('이미지 목록 배열 필요');
+ let idx=data.findIndex(r=>Array.isArray(r)&&r.includes('ad_name')&&r.includes('이미지_URL'));
+ if(idx<0)throw Error('이미지 목록 헤더 누락');
+ let h=data[idx],ni=h.indexOf('ad_name'),ui=h.indexOf('이미지_URL'),si=h.indexOf('image_save_status');
+ let map=new Map(),conflicts=new Set();
+ for(const r of data.slice(idx+1)){let n=String(r[ni]||'').trim(),u=String(r[ui]||'').trim();if(!n||si>=0&&r[si]!=='ok')continue;
+ let m=u.match(/^https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)\/view(?:\?.*)?$/);
+ if(!m)continue;let canonical='https://drive.google.com/file/d/'+m[1]+'/view';
+ if(map.has(n)&&map.get(n)!==canonical)conflicts.add(n);else map.set(n,canonical);}
+ for(const n of conflicts)map.delete(n);
+ DTC_IMAGES=map;document.getElementById('dtcImageStatus').textContent='이미지 '+map.size+'개 · 충돌 '+conflicts.size+'개 제외';if(RAW.meta.length)refresh();
+}
+async function loadImageIndex(){
+ try{const file=document.getElementById('dtcImageFile').files[0],url=document.getElementById('dtcImageURL').value.trim();if(!file&&!url)return;let t;if(file)t=await file.text();else{let u=new URL(url);if(u.protocol!=='https:')throw Error('HTTPS만 지원');let r=await fetch(u,{cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('HTTP '+r.status);t=await r.text();}loadImageRows(t.trim().startsWith('[')?JSON.parse(t):parseCSV(t));}catch(e){document.getElementById('dtcImageStatus').textContent='이미지 목록 로드 실패: '+e.message;}
+}
+function privateThumb(url){if(!url)return '';let id=url.match(/\/d\/([A-Za-z0-9_-]+)\/view$/)?.[1];if(!id)return '';return '<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" title="Google Drive에서 원본 열기"><img class="ad-thumb" loading="lazy" src="https://drive.google.com/thumbnail?id='+id+'&sz=w400" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden>Drive ↗</span></a>';}
+
 const C={Lina:'#378ADD',Phoebe:'#D4537E',Sarah:'#1D9E75',Iris:'#9B59B6',Donnie:'#C47F17',Lia:'#0891B2',Seoyoon:'#D65F2E',Partner:'#5C6570'};
 const CB={Lina:'#E6F1FB',Phoebe:'#FBEAF0',Sarah:'#E1F5EE',Iris:'#F0E6F6',Donnie:'#FFF1D6',Lia:'#E0F7FA',Seoyoon:'#FCEDE5',Partner:'#EEF0F2'};
 const CT={Lina:'#0C447C',Phoebe:'#72243E',Sarah:'#085041',Iris:'#5B2D6E',Donnie:'#704A0E',Lia:'#155E75',Seoyoon:'#8A3618',Partner:'#3D454D'};
@@ -427,7 +446,7 @@ let RAW={meta:[],amz:[]};
 // Captured before identity parsing so reconciliation cannot hide parsing losses.
 const SOURCE_METRICS={meta:[],amz:[]};
 const CACHE_TTL=30*60*1000;
-function refreshDashboard(){loadData();}
+function refreshDashboard(){loadData();loadImageIndex();}
 let curPage='creator',cM='clicks',cPM='clicks';
 let dateMode='monthly',curMonth='2026-03',customFrom='',customTo='';
 let cFilters={person:'All',media:'All',product:'All',campaign:'All'};
@@ -976,7 +995,7 @@ function renderWeeklyCreativeCharts(){
   const{from:imgFrom,to:imgTo}=getDateRange();
   container.innerHTML=creatives.map(function(c,i){
     const thumbUrl=getAdImg(c.ad_name,c.product,c.person,imgFrom,imgTo);
-    const thumbHtml=thumbUrl?'<img class="ad-thumb" src="'+thumbUrl+'" loading="lazy" onerror="this.style.display=&quot;none&quot;" onclick="openImg(\''+thumbUrl+'\')" style="cursor:zoom-in;flex-shrink:0;">':'<div class="ad-thumb" style="flex-shrink:0;"></div>';
+    const thumbHtml=privateThumb(thumbUrl);
     return '<div class="ccard"><div style="display:flex;gap:12px;align-items:flex-start;">'+
       thumbHtml+
       '<div style="flex:1;min-width:0;">'+
@@ -1108,7 +1127,7 @@ function renderCreativeTable(){
   document.getElementById('creativeTbody').innerHTML=pageAds.map(function(a,idx){
     var i=start+idx;
     var thumbUrl=getAdImg(a.ad_name,a.product,a.person,imgFrom,imgTo,a.media);
-    var thumbHtml=thumbUrl?'<img class="ad-thumb" src="'+thumbUrl+'" loading="lazy" onerror="this.style.display=&quot;none&quot;" onclick="openImg(\''+thumbUrl+'\')" style="cursor:zoom-in">':'';
+    var thumbHtml=privateThumb(thumbUrl);
     return '<tr>'+
       '<td style="padding-left:14px"><span class="rank-num" style="background:'+(i<3?rb[i]:'var(--surface2)')+';color:'+(i<3?rt[i]:'var(--muted)')+'">'+(i+1)+'</span></td>'+
       '<td style="font-weight:600;max-width:200px;overflow:hidden;text-overflow:ellipsis" title="'+esc(a.ad_name||'')+'">'+esc(a.ad_name||'—')+'</td>'+
@@ -1145,6 +1164,7 @@ function goAdPage(p){adPage=p;renderCreativeTable();document.getElementById('cre
 
 window.checkTotals=function(){const d=D();return {total:d.total,integrity:d.integrity,ok:Object.values(d.integrity).every(v=>Math.abs(v)<0.005)};};
 document.getElementById('dtcFile').addEventListener('change',loadData);
+document.getElementById('dtcImageFile').addEventListener('change',loadImageIndex);
 loadData();
 </script>
 
