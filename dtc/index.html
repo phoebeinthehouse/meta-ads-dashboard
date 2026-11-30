@@ -1,32 +1,1165 @@
-<!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>US DTC | Meta Ads Dashboard</title>
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Meta Ads Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <style>
-:root{--bg:#f7f6f2;--surface:#fff;--surface2:#f1efe8;--text:#1a1a18;--muted:#77766f;--border:#e4e2db;--accent:#1d9e75} @media(prefers-color-scheme:dark){:root{--bg:#18181a;--surface:#232325;--surface2:#2c2c2e;--text:#f1efe8;--muted:#aaa;--border:#444}}*{box-sizing:border-box}body{margin:0;font:14px 'DM Sans','Helvetica Neue',Arial,sans-serif;background:var(--bg);color:var(--text)}header{position:sticky;top:0;background:var(--bg);z-index:3;border-bottom:1px solid var(--border)}nav,main{max-width:1200px;margin:auto;padding:16px 24px}nav{display:flex;align-items:center;gap:20px;flex-wrap:wrap}a{color:var(--muted)}h1{font-size:24px;margin:10px 0}h2{font-size:15px;margin:0 0 16px}p,small{color:var(--muted)}.panel{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px;margin:14px 0}.filters,.tabs{display:flex;gap:10px;flex-wrap:wrap;align-items:end}label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted)}input,select,button{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:8px}button{cursor:pointer}button.active{background:var(--text);color:var(--bg)}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px}.card span{font-size:11px;color:var(--muted)}.card strong{display:block;font-size:21px;margin-top:8px;font-variant-numeric:tabular-nums}.scroll{overflow:auto;max-height:65vh}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:12px}th,td{padding:10px;border-bottom:1px solid var(--border);text-align:right}th:first-child,td:first-child{text-align:left}th{position:sticky;top:0;background:var(--surface);cursor:pointer}td:first-child{white-space:normal;min-width:160px;overflow-wrap:anywhere}#status{white-space:pre-wrap}canvas{width:100%;height:240px;display:block}.err{color:#d4537e}
-</style></head><body><header><nav><strong>Meta Ads Dashboard · US DTC</strong><a href="../">Amazon US</a><a href="https://phoebeinthehouse.github.io/meta-amazon-uk-dashboard/">Amazon UK</a></nav></header><main>
-<h1>US 자사몰 성과</h1><p>Meta only · RAW 기준 · 날짜별 성과 집계</p>
-<section class="panel"><div class="filters"><label>RAW CSV 파일<input id="file" type="file" accept=".csv,text/csv"></label><label>인증된 RAW JSON / CSV URL (선택)<input id="url" type="url" placeholder="https://..." size="32"></label><button id="load">새로고침 / 연결</button></div><p id="status" role="status">RAW 탭을 CSV로 내려받아 선택하거나 접근 권한이 보존된 데이터 URL을 입력하세요. 데이터는 브라우저에서만 처리됩니다.</p></section>
-<section class="panel filters" id="filters"><label>시작일<input type="date" id="from"></label><label>종료일<input type="date" id="to"></label><label>제품<select id="product"></select></label><label>제작자<select id="creator"></select></label><label>타겟<select id="target"></select></label><label>유형<select id="format"></select></label><label>캠페인<select id="campaign"></select></label><label>소재명 검색<input id="search" type="search"></label><button id="reset">초기화</button></section>
-<div class="cards" id="cards"></div><section class="panel"><h2>일자별 성과 추이</h2><select id="trendMetric"><option value="cost">광고비</option><option value="imp">Impressions</option><option value="click">Clicks</option><option value="purchase">Purchases</option><option value="sales">Sales</option><option value="roas">ROAS</option><option value="ctr">CTR</option></select><canvas id="trend" role="img" aria-label="일자별 성과 그래프"></canvas></section>
-<section class="panel"><div class="tabs" id="tabs"></div><p id="count"></p><div class="scroll"><table><thead id="head"></thead><tbody id="body"></tbody></table></div><small>— : 분모가 0이거나 원본 미수집. 금액은 RAW 통화 단위(통화 미검증). ROAS는 동일 통화 전제.</small></section>
-</main><script>
-'use strict';
-const $=id=>document.getElementById(id), fields=['cost','imp','click','view','3s-view','cart','purchase','sales'], dimensions=['product','creator','target','format','campaign'], modes={Overview:'date','By Product':'product','By Creative':'ad','By Creator':'creator','By Target':'target','By Format':'format'};
-const required=['date','media','product','campaign','ad','cost','imp','click','view'];let rows=[],mode='Overview',sort='cost',desc=true;
-function csv(s){let out=[],row=[],v='',q=false;s=s.replace(/^\uFEFF/,'');for(let i=0;i<s.length;i++){let c=s[i];if(q){if(c==='"'&&s[i+1]==='"'){v+='"';i++}else if(c==='"')q=false;else v+=c}else if(c==='"'&&v==='')q=true;else if(c===','){row.push(v);v=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&s[i+1]==='\n')i++;row.push(v);out.push(row);row=[];v=''}else v+=c}if(q)throw Error('CSV 따옴표 오류');if(v!==''||row.length){row.push(v);out.push(row)}return out}
-function date(v){if(typeof v==='number'||/^\d{5}(\.\d+)?$/.test(String(v)))return new Date(Date.UTC(1899,11,30)+Math.floor(Number(v))*86400000).toISOString().slice(0,10);let m=String(v??'').trim().match(/^(\d{4})[-/.]\s*(\d{1,2})[-/.]\s*(\d{1,2})(?:\s*\.?$|T|\s)/);if(!m)return null;let d=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');let t=new Date(d+'T00:00:00Z');return Number.isFinite(+t)&&t.toISOString().slice(0,10)===d?d:null}
-function num(v){if(v==null||String(v).trim()==='')return null;let n=Number(String(v).replace(/[,₩$]/g,'').trim());return Number.isFinite(n)?n:null}
-function parse(ad){let m=String(ad).match(/^([^_]+)_(.+?)_(img|vdo)_(.+)_([^_]+)_(\d{6})$/i);return m?{code:m[1],target:m[2],format:m[3].toLowerCase(),creative:m[4],creator:m[5],launch:date('20'+m[6].slice(0,2)+'-'+m[6].slice(2,4)+'-'+m[6].slice(4))}:{code:'미분류',target:'미분류',format:'미분류',creative:ad,creator:'미분류',launch:null}}
-function normalize(data){if(!Array.isArray(data)||!data.length)throw Error('RAW 배열이 비어 있습니다.');let keys=Array.isArray(data[0])?data[0].map(v=>String(v).trim().toLowerCase()):Object.keys(data[0]).map(v=>v.trim().toLowerCase());if(required.some(k=>!keys.includes(k)))throw Error('필수 헤더 누락: '+required.filter(k=>!keys.includes(k)).join(', '));let input=Array.isArray(data[0])?data.slice(1).map(r=>Object.fromEntries(keys.map((k,i)=>[k,r[i]]))):data.map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k.trim().toLowerCase(),v])));let bad=0,unknown=0,missing=0;let result=[];for(let r of input){if(String(r.media).trim().toLowerCase()!=='meta')continue;let d=date(r.date);if(!d){bad++;continue}let ad=String(r.ad??'').trim(),p=parse(ad);if(!ad)missing++;if(p.format==='미분류')unknown++;let item={date:d,product:String(r.product??'').trim()||'미분류',campaign:String(r.campaign??'').trim()||'미분류',ad:ad||'소재명 누락',...p};for(let k of fields)item[k]=num(r[k]);result.push(item)}return {result,bad,unknown,missing}}
-function aggregate(list){let a={};for(let k of fields){let vals=list.map(r=>r[k]).filter(v=>v!==null);a[k]=vals.length?vals.reduce((x,y)=>x+y,0):null}a.creatives=new Set(list.filter(r=>r.ad!=='소재명 누락').map(r=>r.ad)).size;let ratio=(n,d,f=1)=>a[n]===null||a[d]===null||a[d]===0?null:a[n]/a[d]*f;Object.assign(a,{ctr:ratio('click','imp',100),cpc:ratio('cost','click'),cpm:ratio('cost','imp',1000),cpv:ratio('cost','view'),cpa:ratio('cost','purchase'),cvr:ratio('purchase','click',100),roas:ratio('sales','cost',100)});return a}
-const metrics={cost:'광고비',imp:'Impressions',click:'Clicks',view:'Views','3s-view':'3s Views',cart:'Carts',purchase:'Purchases',sales:'Sales',ctr:'CTR',cpc:'CPC',cpm:'CPM',cpv:'CPV',cpa:'CPA',cvr:'CVR',roas:'ROAS',creatives:'소재수'};
-function fmt(v,k){return v==null?'—':new Intl.NumberFormat('ko-KR',{maximumFractionDigits:['ctr','cvr','roas','cpc','cpm','cpv','cpa'].includes(k)?2:0}).format(v)+(['ctr','cvr','roas'].includes(k)?'%':'')}
-function el(tag,text){let n=document.createElement(tag);if(text!=null)n.textContent=text;return n}
-function setRows(data){let x=normalize(data);rows=x.result;for(let k of dimensions){let s=$(k);s.replaceChildren(new Option('전체',''));for(let v of [...new Set(rows.map(r=>r[k]))].sort())s.add(new Option(v,v))}let dates=rows.map(r=>r.date).sort();$('from').value=dates[0]||'';$('to').value=dates.at(-1)||'';$('status').className='';$('status').textContent='Meta '+rows.length.toLocaleString()+'행 · 날짜 오류 '+x.bad+'행 제외 · 소재명 누락 '+x.missing+'행 · 파싱 미분류 '+x.unknown+'행';render()}
-function filtered(){let from=$('from').value,to=$('to').value;if(from&&to&&from>to)return [];return rows.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&dimensions.every(k=>!$(k).value||r[k]===$(k).value)&&r.ad.toLowerCase().includes($('search').value.trim().toLowerCase()))}
-function grouped(list,k){let map=new Map();for(let r of list){let key=r[k];if(!map.has(key))map.set(key,[]);map.get(key).push(r)}return [...map].map(([key,rs])=>({key,...aggregate(rs),detail:rs[0]}))}
-function trend(list){let c=$('trend'),w=c.clientWidth||900,h=240,dpr=devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;let ctx=c.getContext('2d');ctx.scale(dpr,dpr);let points=grouped(list,'date').sort((a,b)=>a.key.localeCompare(b.key)),k=$('trendMetric').value,valid=points.filter(p=>p[k]!=null);ctx.font='11px sans-serif';ctx.fillStyle=getComputedStyle(document.body).color;if(!valid.length){ctx.fillText('데이터 없음',20,30);return}let max=Math.max(0,...valid.map(p=>p[k])),min=Math.min(0,...valid.map(p=>p[k])),range=max-min||1;let px=i=>55+i*(w-70)/Math.max(1,points.length-1),py=v=>15+(max-v)/range*(h-45);for(let i=0;i<=4;i++){let v=min+range*i/4,y=py(v);ctx.strokeStyle='#8883';ctx.beginPath();ctx.moveTo(55,y);ctx.lineTo(w-15,y);ctx.stroke();ctx.fillText(fmt(v,k),0,y+4)}ctx.strokeStyle='#1d9e75';ctx.lineWidth=2;ctx.beginPath();let started=false;points.forEach((p,i)=>{if(p[k]==null){started=false;return}if(started)ctx.lineTo(px(i),py(p[k]));else ctx.moveTo(px(i),py(p[k]));started=true});ctx.stroke();for(let i of [...new Set([0,Math.floor((points.length-1)/2),points.length-1])])ctx.fillText(points[i].key,Math.min(px(i),w-75),h-8)}
-function render(){let list=filtered(),a=aggregate(list);$('cards').replaceChildren(...['cost','imp','click','view','purchase','sales','ctr','cpc','cpa','roas','creatives'].map(k=>{let n=el('div');n.className='card';n.append(el('span',metrics[k]),el('strong',fmt(a[k],k)));return n}));let groups=grouped(list,modes[mode]);groups.sort((a,b)=>{let x=a[sort],y=b[sort];if(x==null)return y==null?0:1;if(y==null)return -1;return (typeof x==='string'?x.localeCompare(y):x-y)*(desc?-1:1)});$('count').textContent=list.length.toLocaleString()+'행 / '+groups.length.toLocaleString()+'그룹';let extra=mode==='By Creative'?['product','target','format','creative','creator','launch']:[];let keys=['key',...extra,...Object.keys(metrics)];let tr=el('tr');for(let k of keys){let th=el('th',(k==='key'?mode:metrics[k]||k)+(sort===k?(desc?' ↓':' ↑'):''));if(!extra.includes(k))th.onclick=()=>{desc=sort===k?!desc:true;sort=k;render()};tr.append(th)}$('head').replaceChildren(tr);$('body').replaceChildren(...groups.map(g=>{let t=el('tr');for(let k of keys)t.append(el('td',k==='key'?g.key:extra.includes(k)?(g.detail[k]??'—'):fmt(g[k],k)));return t}));trend(list)}
-for(let name of Object.keys(modes)){let b=el('button',name);b.className=name===mode?'active':'';b.onclick=()=>{mode=name;sort=name==='Overview'?'key':'cost';desc=name!=='Overview';for(let x of $('tabs').children)x.classList.toggle('active',x===b);render()};$('tabs').append(b)}
-for(let k of dimensions)$ (k).add(new Option('전체',''));$('filters').addEventListener('input',render);$('filters').addEventListener('change',render);$('trendMetric').onchange=render;$('reset').onclick=()=>{for(let k of dimensions)$(k).value='';$('search').value='';let d=rows.map(r=>r.date).sort();$('from').value=d[0]||'';$('to').value=d.at(-1)||'';render()};function fail(e){$('status').className='err';$('status').textContent='로드 실패: '+e.message+' (기존 데이터 유지)'}
-$('file').onchange=async()=>{try{if($('file').files[0])setRows(csv(await $('file').files[0].text()))}catch(e){fail(e)}};$('load').onclick=async()=>{try{let u=new URL($('url').value);if(u.protocol!=='https:')throw Error('HTTPS URL만 허용');let r=await fetch(u,{cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('HTTP '+r.status);let t=await r.text();setRows(t.trim().startsWith('[')?JSON.parse(t):csv(t))}catch(e){fail(e)}};window.addEventListener('resize',()=>trend(filtered()));render();
-</script></body></html>
+:root{--lina:#378ADD;--phoebe:#D4537E;--sarah:#1D9E75;--iris:#9B59B6;--bg:#F7F6F2;--surface:#FFF;--surface2:#F1EFE8;--border:rgba(0,0,0,0.08);--text:#1a1a18;--muted:#888780;--radius:12px;--radius-sm:8px;}
+@media(prefers-color-scheme:dark){:root{--bg:#18181A;--surface:#232325;--surface2:#2C2C2E;--border:rgba(255,255,255,0.08);--text:#F1EFE8;}}
+*{box-sizing:border-box;margin:0;padding:0;}
+[hidden]{display:none!important;}
+body{font-family:'DM Sans','Helvetica Neue',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;}
+.nav{position:sticky;top:0;z-index:100;background:var(--bg);border-bottom:.5px solid var(--border);padding:0 1.5rem;}
+.nav-inner{max-width:1200px;margin:0 auto;display:flex;align-items:center;flex-wrap:wrap;}
+.nav-logo{font-size:14px;font-weight:600;padding:14px 0;margin-right:1.5rem;white-space:nowrap;}
+.nav-logo span{color:var(--muted);font-weight:400;}
+.nav-tab{padding:14px 16px;font-size:13px;font-weight:500;color:var(--muted);cursor:pointer;border:none;background:transparent;font-family:inherit;border-bottom:2px solid transparent;transition:all .15s;white-space:nowrap;}
+.nav-tab.active{color:var(--text);border-bottom-color:var(--text);}
+
+/* DATE FILTER BAR */
+.date-bar{background:var(--surface);border-bottom:.5px solid var(--border);padding:8px 1.5rem;}
+.date-bar-inner{max-width:1200px;margin:0 auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.date-label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-right:2px;white-space:nowrap;}
+.mpill{padding:5px 14px;border-radius:20px;font-size:12px;font-weight:500;cursor:pointer;border:.5px solid var(--border);background:transparent;color:var(--muted);font-family:inherit;transition:all .15s;}
+.mpill.active{background:var(--text);color:var(--bg);border-color:var(--text);}
+.date-sep{width:1px;height:18px;background:var(--border);margin:0 4px;}
+.custom-range{display:flex;align-items:center;gap:6px;}
+.date-input{padding:4px 10px;border-radius:var(--radius-sm);border:.5px solid var(--border);background:var(--surface);color:var(--text);font-size:12px;font-family:inherit;outline:none;}
+.date-input:focus{border-color:var(--text);}
+.latest-date-btn{padding:4px 9px;border-radius:var(--radius-sm);border:.5px solid var(--border);background:var(--surface2);color:var(--text);font-size:11px;font-weight:600;font-family:inherit;cursor:pointer;white-space:nowrap;}
+.latest-date-btn:disabled{opacity:.4;cursor:default;}
+.apply-btn{padding:4px 14px;border-radius:var(--radius-sm);background:var(--text);color:var(--bg);font-size:12px;font-weight:600;border:none;cursor:pointer;font-family:inherit;white-space:nowrap;}
+.date-mode-tabs{display:flex;gap:4px;background:var(--surface2);border-radius:var(--radius-sm);padding:2px;}
+.dmt{padding:3px 12px;border-radius:5px;font-size:11px;font-weight:600;cursor:pointer;border:none;background:transparent;color:var(--muted);font-family:inherit;transition:all .15s;text-transform:uppercase;letter-spacing:.04em;}
+.dmt.active{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08);}
+
+.pg{max-width:1200px;margin:0 auto;padding:1.75rem 1.5rem;display:none;}
+.pg.active{display:block;}
+.top-bar{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:1.75rem;flex-wrap:wrap;gap:12px;}
+.top-bar h1{font-size:22px;font-weight:600;letter-spacing:-.02em;}
+.top-meta{font-size:12px;color:var(--muted);margin-top:4px;}
+.mtabs{display:flex;gap:4px;background:var(--surface2);border-radius:var(--radius-sm);padding:3px;}
+.tab{padding:5px 14px;border-radius:6px;font-size:13px;cursor:pointer;border:none;background:transparent;color:var(--muted);font-family:inherit;font-weight:500;transition:all .15s;}
+.tab.active{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08);}
+.slabel{font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:10px;}
+.pgrid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:1.75rem;}
+@media(max-width:640px){.pgrid3{grid-template-columns:1fr;}}
+.pcard{background:var(--surface);border:.5px solid var(--border);border-radius:var(--radius);padding:1.1rem 1.25rem;}
+.ph{display:flex;align-items:center;gap:10px;margin-bottom:14px;}
+.av{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;flex-shrink:0;}
+.pname{font-size:15px;font-weight:600;}.prank{font-size:11px;color:var(--muted);margin-top:1px;}
+.srow{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px;}
+.st{background:var(--surface2);border-radius:var(--radius-sm);padding:8px 10px;}
+.stl{font-size:10px;color:var(--muted);margin-bottom:2px;font-weight:500;text-transform:uppercase;letter-spacing:.04em;}
+.stv{font-size:15px;font-weight:600;}.stv.good{color:#0F6E56;}.stv.sm{font-size:12px;}
+.mlabels{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:5px;margin-top:4px;}
+.btrack{background:var(--surface2);border-radius:4px;height:7px;overflow:hidden;}
+.bfill{height:100%;border-radius:4px;}
+.ccard{background:var(--surface);border:.5px solid var(--border);border-radius:var(--radius);padding:1.25rem 1.5rem;margin-bottom:1.25rem;}
+.ctop{display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;flex-wrap:wrap;gap:8px;}
+.ctitle{font-size:14px;font-weight:600;}
+.leg{display:flex;gap:14px;flex-wrap:wrap;}
+.li{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);}
+.ld{width:10px;height:10px;border-radius:2px;flex-shrink:0;}
+.tw{overflow-x:auto;}
+table{width:100%;border-collapse:collapse;font-size:13px;}
+th{text-align:left;padding:6px 8px;font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;border-bottom:.5px solid var(--border);white-space:nowrap;}
+td{padding:8px 8px;border-bottom:.5px solid var(--border);color:var(--text);white-space:nowrap;}
+tr:last-child td{border-bottom:none;}tr:hover td{background:var(--surface2);}
+.bdg{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:500;}
+.bvdo{background:#E6F1FB;color:#0C447C;}.bimg{background:#FAEEDA;color:#633806;}
+.pp{display:inline-block;padding:2px 9px;border-radius:10px;font-size:11px;font-weight:500;}
+.psgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:1.5rem;}
+@media(max-width:700px){.psgrid{grid-template-columns:repeat(2,1fr);}}
+.pscard{background:var(--surface);border:.5px solid var(--border);border-radius:var(--radius);padding:.7rem .8rem;}
+.psname{font-size:14px;font-weight:700;letter-spacing:-.02em;margin-bottom:6px;}
+.pml{font-size:9px;color:var(--muted);font-weight:500;text-transform:uppercase;letter-spacing:.04em;margin-top:3px;}
+.pmv{font-size:12px;font-weight:600;}
+.pdgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:1.25rem;}
+.pdcard{background:var(--surface);border:.5px solid var(--border);border-radius:var(--radius);padding:1.1rem 1.25rem;}
+.pdname{font-size:15px;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:8px;}
+.ptag{font-size:10px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--surface2);color:var(--muted);letter-spacing:.04em;}
+.crow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:.5px solid var(--border);}
+.crow:last-child{border-bottom:none;padding-bottom:0;}
+.clabel{display:flex;align-items:center;gap:7px;min-width:72px;}
+.cdot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}.cname{font-size:13px;font-weight:500;}
+.cbw{flex:1;}.cbt{background:var(--surface2);border-radius:4px;height:6px;overflow:hidden;}
+.cbf{height:100%;border-radius:4px;transition:width .5s ease;}
+.cval{min-width:90px;text-align:right;font-size:13px;font-weight:600;}
+.pmtabs{display:flex;gap:4px;background:var(--surface2);border-radius:var(--radius-sm);padding:3px;flex-wrap:wrap;}
+.pmtab{padding:4px 11px;border-radius:5px;font-size:12px;cursor:pointer;border:none;background:transparent;color:var(--muted);font-family:inherit;font-weight:500;transition:all .15s;}
+.pmtab.active{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08);}
+.note{font-size:11px;color:var(--muted);margin-bottom:12px;}
+#roasLogic .creative-cvr-note{display:none;margin-bottom:6px;}
+#pg-creative.active~#roasLogic .creative-cvr-note{display:block;}
+.notice{background:#FAEEDA;border-radius:var(--radius-sm);padding:10px 14px;font-size:12px;color:#633806;margin-bottom:1.25rem;}
+
+/* AD DETAIL / PRODUCT CREATIVE PAGE */
+.filter-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:1.25rem;align-items:center;}
+.filter-label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;}
+.fb{padding:4px 13px;border-radius:var(--radius-sm);font-size:12px;cursor:pointer;border:.5px solid var(--border);background:transparent;color:var(--muted);font-family:inherit;font-weight:500;transition:all .15s;}
+.fb.active{background:var(--surface2);color:var(--text);border-color:rgba(0,0,0,.15);}
+.sort-tabs{display:flex;gap:4px;background:var(--surface2);border-radius:var(--radius-sm);padding:3px;margin-left:auto;}
+.sort-btn{padding:4px 11px;border-radius:5px;font-size:12px;cursor:pointer;border:none;background:transparent;color:var(--muted);font-family:inherit;font-weight:500;transition:all .15s;}
+.sort-btn.active{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08);}
+
+/* By Creative filters: keep each control group together instead of letting sort tabs wrap alone. */
+.creative-filter-layout{display:flex;flex-direction:column;gap:11px;margin-bottom:1.25rem;}
+.creative-filter-group{display:flex;align-items:center;gap:8px;min-width:0;}
+.creative-filter-group>.filter-label{flex:0 0 66px;}
+.creative-filter-buttons{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;}
+.creative-filter-bottom{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;}
+.creative-media-group{flex-wrap:wrap;}
+.creative-split-btn{margin-left:8px;}
+.creative-campaign-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;flex:1;}
+.creative-campaign-controls #campaignFilter{flex:1 1 320px;min-width:180px;max-width:520px;}
+.creative-campaign-controls #adSearchInput{flex:0 1 240px;min-width:180px;}
+.creative-campaign-controls .creative-split-btn{margin-left:0;white-space:nowrap;}
+.creative-sort-group{margin-left:auto;flex-shrink:0;}
+.creative-sort-group>.filter-label{flex:0 0 auto;}
+.creative-sort-group .sort-tabs{margin-left:0;flex-wrap:nowrap;}
+@media(max-width:720px){
+  .creative-filter-bottom{align-items:flex-start;}
+  .creative-sort-group{margin-left:0;flex-wrap:wrap;flex-shrink:1;}
+  .creative-sort-group .sort-tabs{flex-wrap:wrap;max-width:100%;}
+}
+
+/* Product filter pills */
+.prod-pills{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:1.25rem;}
+.prod-pill{padding:6px 18px;border-radius:20px;font-size:13px;font-weight:600;cursor:pointer;border:.5px solid var(--border);background:transparent;color:var(--muted);font-family:inherit;transition:all .15s;}
+
+.ad-thumb{width:96px;height:96px;object-fit:cover;border-radius:6px;background:var(--surface2);display:block;}
+.ad-thumb-cell{width:106px;padding:6px 4px 6px 10px!important;}
+.pagination{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;padding:16px 12px;align-items:center;}
+.pg-btn{padding:6px 14px;border-radius:var(--radius-sm);font-size:13px;cursor:pointer;border:.5px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;font-weight:500;transition:all .15s;}
+.pg-btn:hover{background:var(--surface2);}
+.pg-btn.active{background:var(--text);color:var(--bg);border-color:var(--text);}
+.pg-btn:disabled{opacity:.3;cursor:default;}
+.pg-info{font-size:12px;color:var(--muted);margin:0 8px;white-space:nowrap;}
+.pg-ellipsis{padding:0 4px;color:var(--muted);}
+@media(max-width:640px){.pagination .pg-btn{padding:6px 9px;}.pagination .pg-info{flex-basis:100%;text-align:center;margin-top:6px;}}
+.ad-table-wrap{overflow-x:auto;}
+.ad-tbl{width:100%;border-collapse:collapse;font-size:13px;}
+.ad-tbl th{text-align:left;padding:6px 10px;font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;border-bottom:.5px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;}
+.ad-tbl th:hover{color:var(--text);}
+.ad-tbl th.sorted{color:var(--text);}
+.ad-tbl th .sort-arrow{margin-left:4px;opacity:.5;}
+.ad-tbl th.sorted .sort-arrow{opacity:1;}
+.ad-tbl td{padding:10px 10px;border-bottom:.5px solid var(--border);vertical-align:middle;}
+.ad-tbl tr:last-child td{border-bottom:none;}
+.ad-tbl tr:hover td{background:var(--surface2);}
+.no-data{text-align:center;padding:3rem;color:var(--muted);font-size:14px;}
+.rank-num{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;}
+.qa-view .nav,.qa-view .date-bar,.qa-view .pg,.qa-view #roasLogic,.qa-view #imgModal{display:none!important;}
+.qa-view body{min-height:0;}
+.qa-view #reconcileSummary,.qa-view #attributionNotice,.qa-view #loadError{margin:8px auto;max-width:none;padding:12px;}
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <div class="nav-logo">Meta Ads <span>· US DTC</span></div>
+    <button class="nav-tab active" onclick="goPage('creator',this)">By Creator</button>
+    <button class="nav-tab" onclick="goPage('product',this)">By Product</button>
+    <button class="nav-tab" onclick="goPage('creative',this)">By Creative</button>
+    <button class="nav-tab" onclick="goPage('weekly',this)">Weekly Trend</button>
+    <button class="nav-tab" onclick="goPage('weeklycreative',this)">Weekly Trend by Creative</button>
+    <a class="nav-tab" style="margin-left:auto;text-decoration:none;line-height:1" href="../">Amazon US →</a>
+    <button class="nav-tab" style="font-size:12px;color:var(--muted)" onclick="refreshDashboard()" title="화면과 데이터 새로고침">↻ Refresh</button>
+  </div>
+</nav>
+
+<!-- DATE FILTER BAR -->
+<div class="date-bar">
+  <div class="date-bar-inner">
+    <div class="date-mode-tabs">
+      <button class="dmt active" id="dmt-monthly" onclick="setDateMode('monthly',this)">Monthly</button>
+      <button class="dmt" id="dmt-custom" onclick="setDateMode('custom',this)">Custom</button>
+    </div>
+    <div class="date-sep"></div>
+    <!-- Monthly pills -->
+    <div id="monthly-pills" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+      <button class="mpill" onclick="switchMonth('2025-11',this)">Nov 2025</button>
+      <button class="mpill" onclick="switchMonth('2025-12',this)">Dec 2025</button>
+      <button class="mpill" onclick="switchMonth('2026-01',this)">Jan 2026</button>
+      <button class="mpill" onclick="switchMonth('2026-02',this)">Feb 2026</button>
+      <button class="mpill active" onclick="switchMonth('2026-03',this)">Mar 2026</button>
+    </div>
+    <!-- Custom range -->
+    <div id="custom-range" style="display:none;" class="custom-range">
+      <span class="date-label">From</span>
+      <input type="date" class="date-input" id="dateFrom" value="2025-11-14">
+      <button type="button" class="latest-date-btn" id="latestFrom" onclick="setLatestDate('dateFrom')" aria-label="시작일을 최신 데이터 날짜로 선택" disabled>Latest</button>
+      <span class="date-label">To</span>
+      <input type="date" class="date-input" id="dateTo" value="2026-03-23">
+      <button type="button" class="latest-date-btn" id="latestTo" onclick="setLatestDate('dateTo')" aria-label="종료일을 최신 데이터 날짜로 선택" disabled>Latest</button>
+      <button class="apply-btn" onclick="applyCustomRange()">Apply</button>
+    </div>
+  </div>
+</div>
+
+<!-- PAGE 1: BY CREATOR -->
+
+<!-- Loading / Error -->
+<div id="loadingBar" style="display:flex;align-items:center;justify-content:center;padding:2rem;gap:12px;color:var(--muted);font-size:14px;">
+  <svg width="20" height="20" viewBox="0 0 20 20" fill="none" style="animation:spin 1s linear infinite">
+    <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="2" stroke-dasharray="25 13" opacity=".6"/>
+  </svg>
+<div style="max-width:1200px;margin:12px auto;padding:0 1.5rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="dtcFile" type="file" accept=".csv,text/csv" aria-label="RAW CSV"><input id="dtcURL" type="url" class="date-input" placeholder="승인된 RAW API URL" aria-label="RAW API URL"><button class="apply-btn" onclick="loadData()">Load RAW</button><span id="dtcStatus" class="note"></span></div>
+</div>
+<div id="loadError" style="display:none;max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:#FAEEDA;border-radius:8px;font-size:13px;color:#633806;"></div>
+<div id="reconcileSummary" hidden style="max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:var(--surface2);border-radius:8px;font-size:13px;"></div>
+<div id="attributionNotice" hidden style="display:none;max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:#FAEEDA;border-radius:8px;font-size:13px;color:#633806;"></div>
+<style>@keyframes spin{{to{{transform:rotate(360deg)}}}}</style>
+
+<div class="pg active" id="pg-creator">
+  <div class="top-bar">
+    <div><h1>Creator performance</h1><div class="top-meta" id="creatorMeta"></div></div>
+    <div class="mtabs" id="mtabs">
+      <button class="tab active" onclick="switchM('clicks',this)">Clicks</button>
+      <button class="tab" onclick="switchM('ctr',this)">CTR</button>
+      <button class="tab" onclick="switchM('cpc',this)">CPC</button>
+      <button class="tab" onclick="switchM('purchases',this)">Purchases</button>
+      <button class="tab" onclick="switchM('roas',this)">ROAS</button>
+    </div>
+  </div>
+  <div id="novNotice" style="display:none" class="notice">선택 기간 데이터 없음.</div>
+  <div class="slabel">Overview</div>
+  <div class="pgrid3" id="pcards"></div>
+  <div class="ccard">
+    <div class="ctop">
+      <div class="ctitle" id="trendT">Daily clicks by creator</div>
+      <div class="leg">
+        <div class="li"><span class="ld" style="background:#378ADD"></span>Lina</div>
+        <div class="li"><span class="ld" style="background:#D4537E"></span>Phoebe</div>
+        <div class="li"><span class="ld" style="background:#1D9E75"></span>Sarah</div>
+        <div class="li" id="creatorLegendIris"><span class="ld" style="background:#9B59B6"></span>Iris</div>
+        <div class="li"><span class="ld" style="background:#C47F17"></span>Donnie</div>
+        <div class="li"><span class="ld" style="background:#0891B2"></span>Lia</div>
+        <div class="li"><span class="ld" style="background:#D65F2E"></span>Seoyoon</div>
+      </div>
+    </div>
+    <div style="position:relative;width:100%;height:220px;"><canvas id="trendC"></canvas></div>
+  </div>
+  <div class="ccard">
+    <div class="ctop">
+      <div class="ctitle" id="mediaT">Video vs image by creator</div>
+      <div class="leg">
+        <div class="li"><span class="ld" style="background:#888780"></span>Video</div>
+        <div class="li"><span class="ld" style="background:#888780;opacity:.4"></span>Image</div>
+      </div>
+    </div>
+    <div style="position:relative;width:100%;height:200px;"><canvas id="mediaC"></canvas></div>
+  </div>
+</div>
+
+<!-- PAGE 2: BY PRODUCT -->
+<div class="pg" id="pg-product">
+  <div class="top-bar">
+    <div><h1>Product performance</h1><div class="top-meta" id="productMeta"></div></div>
+    <div class="pmtabs" id="pmtabs">
+      <button class="pmtab active" onclick="switchPM('clicks',this)">Clicks</button>
+      <button class="pmtab" onclick="switchPM('ctr',this)">CTR</button>
+      <button class="pmtab" onclick="switchPM('cpc',this)">CPC</button>
+      <button class="pmtab" onclick="switchPM('spend',this)">Spend</button>
+      <button class="pmtab" onclick="switchPM('purchases',this)">Purchases</button>
+      <button class="pmtab" onclick="switchPM('cpa',this)">CPA</button>
+      <button class="pmtab" onclick="switchPM('roas',this)">ROAS</button>
+    </div>
+  </div>
+  <div class="slabel">Product summary</div>
+  <div class="psgrid" id="psgrid"></div>
+  <div class="slabel">Creator breakdown per product</div>
+  <div class="pdgrid" id="pdgrid"></div>
+</div>
+
+<!-- PAGE 3: BY CREATIVE -->
+<div class="pg" id="pg-creative">
+  <div class="top-bar">
+    <div><h1>Creative performance</h1><div class="top-meta" id="creativeMeta"></div></div>
+  </div>
+  <!-- Product filter pills -->
+  <div class="slabel">Filter by product</div>
+  <div class="prod-pills" id="prodPills"></div>
+  <!-- By Creative filters: Media, Creator, Campaign. Product filter above stays fixed. -->
+  <div class="creative-filter-layout">
+    <div class="creative-filter-bottom">
+      <div class="creative-filter-group creative-media-group">
+        <span class="filter-label">Media</span>
+        <div class="creative-filter-buttons" id="creativeMediaFilters">
+          <button class="fb active" onclick="setCF('media','All',this)">All</button>
+          <button class="fb" onclick="setCF('media','vdo',this)">Video</button>
+          <button class="fb" onclick="setCF('media','img',this)">Image</button>
+        </div>
+      </div>
+      <div class="creative-filter-group creative-sort-group">
+        <span class="filter-label">Sort by</span>
+        <div class="sort-tabs">
+          <button class="sort-btn" onclick="setCS('clicks',this)">Clicks</button>
+          <button class="sort-btn" onclick="setCS('ctr',this)">CTR</button>
+          <button class="sort-btn active" onclick="setCS('purchases',this)">Purchases</button>
+          <button class="sort-btn" onclick="setCS('cvr',this)">CVR</button>
+          <button class="sort-btn" onclick="setCS('roas',this)">ROAS</button>
+        </div>
+      </div>
+    </div>
+    <div class="creative-filter-group creative-creator-group">
+      <span class="filter-label">Creator</span>
+      <div class="creative-filter-buttons" id="creativeCreatorFilters">
+        <button class="fb active" onclick="setCF('person','All',this)">All</button>
+        <button class="fb" onclick="setCF('person','Partner',this)">Partnership</button>
+        <button class="fb" onclick="setCF('person','Lina',this)">Lina</button>
+        <button class="fb" onclick="setCF('person','Phoebe',this)">Phoebe</button>
+        <button class="fb" onclick="setCF('person','Sarah',this)">Sarah</button>
+        <button class="fb" onclick="setCF('person','Iris',this)">Iris</button>
+        <button class="fb" onclick="setCF('person','Donnie',this)">Donnie</button>
+        <button class="fb" onclick="setCF('person','Lia',this)">Lia</button>
+        <button class="fb" onclick="setCF('person','Seoyoon',this)">Seoyoon</button>
+      </div>
+    </div>
+    <div class="creative-filter-group creative-campaign-group">
+      <span class="filter-label">Campaign</span>
+      <div class="creative-campaign-controls">
+        <select id="campaignFilter" onchange="setCampaignFilter(this.value)" style="width:min(520px,100%);padding:7px 12px;border-radius:20px;border:1.5px solid var(--border);background:var(--surface);font-size:13px;font-family:inherit;color:var(--text);outline:none;"></select>
+        <input id="adSearchInput" type="text" placeholder="소재명 검색..." oninput="adNameSearch=this.value.toLowerCase();adPage=0;renderCreativeTable()" style="width:240px;padding:7px 12px;border-radius:20px;border:1.5px solid var(--border);background:var(--surface);font-size:13px;font-family:inherit;color:var(--text);outline:none;">
+        <button id="splitCampaignBtn" class="fb creative-split-btn" onclick="toggleSplitCampaign()">캠페인 분리</button>
+      </div>
+    </div>
+  </div>
+  <!-- Creative table -->
+  <div class="ccard" style="padding:0;overflow:hidden;">
+    <div class="ad-table-wrap">
+      <table class="ad-tbl" id="creativeTable">
+        <thead><tr id="creativeThead">
+          <th style="width:36px;padding-left:14px">#</th>
+          <th onclick="setCS('ad_name',null)">Ad name <span class="sort-arrow">↕</span></th>
+          <th class="ad-thumb-cell"></th>
+          <th>Creator</th>
+          <th>Media</th>
+          <th onclick="setCS('impressions',null)">Impressions <span class="sort-arrow">↕</span></th><th onclick="setCS('views',null)">Views <span class="sort-arrow">↕</span></th><th onclick="setCS('clicks',null)">Clicks <span class="sort-arrow">↕</span></th>
+          <th onclick="setCS('spend',null)">Spend <span class="sort-arrow">↕</span></th>
+          <th onclick="setCS('ctr',null)">CTR <span class="sort-arrow">↕</span></th>
+          <th onclick="setCS('cpc',null)">CPC <span class="sort-arrow">↕</span></th>
+          <th onclick="setCS('purchases',null)" class="sorted">Purchases <span class="sort-arrow">↓</span></th>
+          <th onclick="setCS('cvr',null)" title="RAW 구매 합계 ÷ 클릭 합계 × 100">CVR <span class="sort-arrow">↕</span></th>
+          <th onclick="setCS('roas',null)">ROAS <span class="sort-arrow">↕</span></th>
+        </tr></thead>
+        <tbody id="creativeTbody"></tbody>
+      </table>
+    </div>
+    <div class="pagination" id="adPagination"></div>
+  </div>
+</div>
+
+<!-- PAGE 4: WEEKLY TREND -->
+<div class="pg" id="pg-weekly">
+  <div class="top-bar">
+    <div><h1>Weekly trend by product</h1><div class="top-meta" id="weeklyMeta"></div></div>
+    <div class="pmtabs" id="wpmtabs">
+      <button class="pmtab active" onclick="switchWM('purchases',this)">Purchases</button>
+      <button class="pmtab" onclick="switchWM('roas',this)">ROAS</button>
+    </div>
+  </div>
+  <div class="note" id="weeklyNote">선택한 기간의 일별 추이 · 중복 선택 가능</div>
+  <div class="filter-bar" id="weekPills" style="margin-bottom:1.25rem"></div>
+  <div id="weeklyCharts"></div>
+</div>
+
+<!-- PAGE 5: WEEKLY TREND BY CREATIVE -->
+<div class="pg" id="pg-weeklycreative">
+  <div class="top-bar">
+    <div><h1>Weekly Trend by Creative</h1><div class="top-meta" id="weeklyCreativeMeta"></div></div>
+    <div class="pmtabs" id="wcpmtabs">
+      <button class="pmtab active" onclick="switchWCM('purchases',this)">Purchases</button>
+      <button class="pmtab" onclick="switchWCM('roas',this)">ROAS</button>
+    </div>
+  </div>
+  <div class="note">선택한 기간의 일별 추이 · 중복 선택 가능 · 광고비 ₩30,000 이상 소재만 표시</div>
+  <div class="filter-bar" id="weekPillsWC" style="margin-bottom:1.25rem"></div>
+  <div class="prod-pills" id="wcProdPills"></div>
+  <div class="filter-bar" id="wcCreatorFilter" style="margin-bottom:1.25rem">
+    <span class="filter-label">Creator</span>
+    <button class="fb active" onclick="setWCFilter('person','All',this)">All</button>
+    <button class="fb" onclick="setWCFilter('person','Lina',this)">Lina</button>
+    <button class="fb" onclick="setWCFilter('person','Phoebe',this)">Phoebe</button>
+    <button class="fb" onclick="setWCFilter('person','Sarah',this)">Sarah</button>
+    <button class="fb" onclick="setWCFilter('person','Iris',this)">Iris</button>
+    <button class="fb" onclick="setWCFilter('person','Donnie',this)">Donnie</button>
+    <button class="fb" onclick="setWCFilter('person','Lia',this)">Lia</button>
+    <button class="fb" onclick="setWCFilter('person','Seoyoon',this)">Seoyoon</button>
+    <button class="fb" onclick="setWCFilter('person','Partner',this)">Partnership</button>
+  </div>
+  <div id="weeklyCreativeCharts"></div>
+</div>
+
+<script>
+function getAdImg(){return '';}
+const C={Lina:'#378ADD',Phoebe:'#D4537E',Sarah:'#1D9E75',Iris:'#9B59B6',Donnie:'#C47F17',Lia:'#0891B2',Seoyoon:'#D65F2E',Partner:'#5C6570'};
+const CB={Lina:'#E6F1FB',Phoebe:'#FBEAF0',Sarah:'#E1F5EE',Iris:'#F0E6F6',Donnie:'#FFF1D6',Lia:'#E0F7FA',Seoyoon:'#FCEDE5',Partner:'#EEF0F2'};
+const CT={Lina:'#0C447C',Phoebe:'#72243E',Sarah:'#085041',Iris:'#5B2D6E',Donnie:'#704A0E',Lia:'#155E75',Seoyoon:'#8A3618',Partner:'#3D454D'};
+const PC={'GPG':'#7F77DD','PCO':'#1D9E75','BCA/BPD':'#D85A30','PCM':'#BA7517','GS':'#D9A006','GSP':'#5B8AD9','OTC':'#2A7AB5','PCB':'#C45782','AZO':'#0F6E56','AZC':'#8B5CF6'};
+const PB={'GPG':'#EEEDFE','PCO':'#E1F5EE','BCA/BPD':'#FAECE7','PCM':'#FAEEDA','GS':'#FEF6E0','GSP':'#E8EFF9','OTC':'#E3F0FA','PCB':'#FBEAF0','AZO':'#E1F5EE','AZC':'#F0E6F6'};
+const PT={'GPG':'#3C3489','PCO':'#085041','BCA/BPD':'#993C1D','PCM':'#633806','GS':'#6E5003','GSP':'#2B4A7A','OTC':'#14395A','PCB':'#72243E','AZO':'#085041','AZC':'#5B2D6E'};
+const PEOPLE=['Lina','Sarah','Phoebe','Iris','Donnie','Lia','Seoyoon','Stella'];
+const UNCLASSIFIED='미분류';
+function estimatedRoas(revenue,spend){return spend>0?revenue/spend*100:null;}
+function creatorDisplayName(person){return person;}
+function isVisibleCreator(){return true;}
+const PAGE_PARAMS=new URLSearchParams(window.location?.search||'');
+const QA_VIEW=false;
+const APP_VERSION='20261123-partnership-creative-suffix';
+const FRESH_DATA=PAGE_PARAMS.has('refresh')||PAGE_PARAMS.get('fresh')==='1';
+if(QA_VIEW){
+  document.documentElement.classList.add('qa-view');
+  ['reconcileSummary','attributionNotice'].forEach(id=>document.getElementById(id).hidden=false);
+  const sendHeight=()=>window.parent.postMessage({type:'dashboard-qa-height',height:document.body.scrollHeight},window.location.origin);
+  window.addEventListener('load',sendHeight);
+  new ResizeObserver(sendHeight).observe(document.body);
+}
+
+['Stella',UNCLASSIFIED].forEach(p=>{C[p]='#737373';CB[p]='#F0F0F0';CT[p]='#404040';});
+const MONTH_NAMES=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function monthLabel(m){const[y,mo]=m.split('-');return(MONTH_NAMES[parseInt(mo,10)-1]||mo)+' '+y;}
+let RAW={meta:[],amz:[]};
+// Captured before identity parsing so reconciliation cannot hide parsing losses.
+const SOURCE_METRICS={meta:[],amz:[]};
+const CACHE_TTL=30*60*1000;
+function refreshDashboard(){loadData();}
+let curPage='creator',cM='clicks',cPM='clicks';
+let dateMode='monthly',curMonth='2026-03',customFrom='',customTo='';
+let cFilters={person:'All',media:'All',product:'All',campaign:'All'};
+let cSort='purchases',cSortDir=-1,adPage=0,adNameSearch='',splitByCampaign=false;
+const ADS_PER_PAGE=30;
+let tC,mC;
+let curWeeks=new Set(),cWM='purchases',weeklyCharts=[],weeklyRenderGen=0;
+let curWeeksWC=new Set(),cWCM='purchases',weeklyCreativeCharts=[],weeklyCreativeRenderGen=0;
+let cFiltersWC={product:'All',person:'All'};
+const WC_MIN_SPEND=30000;
+const f=n=>Math.round(n).toLocaleString('ko-KR');
+const fd=(n,d=2)=>Number(n).toFixed(d);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function parseCSV(s){let out=[],row=[],v='',q=false;s=s.replace(/^\uFEFF/,'');for(let i=0;i<s.length;i++){let c=s[i];if(q){if(c==='"'&&s[i+1]==='"'){v+='"';i++;}else if(c==='"')q=false;else v+=c;}else if(c==='"'&&v==='')q=true;else if(c===','){row.push(v);v='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&s[i+1]==='\n')i++;row.push(v);out.push(row);row=[];v='';}else v+=c;}if(q)throw Error('CSV 따옴표 오류');if(v!==''||row.length){row.push(v);out.push(row);}return out;}
+// Some reports append -CREATIVE to the partnership marker.
+
+
+function summarizeMetrics(meta,unused,keys){
+ const groups=new Map();for(const r of meta){const key=JSON.stringify(keys.map(k=>r[k]));if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
+ return [...groups.values()].map(rs=>({...Object.fromEntries(keys.map(k=>[k,rs[0][k]])),...metricsFor(rs)}));
+}
+
+function rawDate(v){
+ if(typeof v==='number'||/^\d{5}$/.test(String(v)))return new Date(Date.UTC(1899,11,30)+Number(v)*86400000).toISOString().slice(0,10);
+ const m=String(v??'').trim().match(/^(\d{4})[-/.]\s*(\d{1,2})[-/.]\s*(\d{1,2})/);if(!m)return null;
+ const d=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'),t=new Date(d+'T00:00:00Z');return Number.isFinite(+t)&&t.toISOString().slice(0,10)===d?d:null;
+}
+function rawNum(v){if(v==null||String(v).trim()==='')return null;const n=Number(String(v).replace(/[,₩$]/g,''));if(!Number.isFinite(n))throw Error('숫자 형식 오류');return n;}
+function loadRows(data){
+ if(!Array.isArray(data)||!data.length)throw Error('RAW 데이터가 비어 있습니다.');
+ if(Array.isArray(data[0])){const h=data[0].map(k=>String(k).trim().toLowerCase());data=data.slice(1).map(r=>Object.fromEntries(h.map((k,i)=>[k,r[i]])));}
+ else data=data.map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k.trim().toLowerCase(),v])));
+ const required=['date','media','product','campaign','ad','cost','imp','click','view','purchase','sales'];
+ if(!data.length||required.some(k=>!(k in data[0])))throw Error('RAW 헤더 불일치');
+ const rows=[];let bad=0;
+ for(const r of data){if(String(r.media).trim().toLowerCase()!=='meta')continue;
+ const date=rawDate(r.date);if(!date){bad++;continue;}
+ const name=String(r.ad??'').trim();const m=name.match(/^([^_]+)_(.+?)_(img|vdo)_(.+)_([^_]+)_(\d{6})$/i);
+ const product=String(r.product??'').trim()||UNCLASSIFIED;
+ rows.push({date,month:date.slice(0,7),product:product==='All'?'All (RAW)':product,raw_name:name,ad_name:name||'소재명 누락',identity_key:name||'소재명 누락',person:m?m[5]:UNCLASSIFIED,media:m?m[3].toLowerCase():null,target:m?m[2]:'',creative:m?m[4]:name,launch:m?m[6]:'',campaign_name:String(r.campaign??''),campaign_type:String(r.campaign??''),spend:rawNum(r.cost),impressions:rawNum(r.imp),clicks:rawNum(r.click),views:rawNum(r.view),purchases:rawNum(r.purchase),revenue:rawNum(r.sales)});
+ }
+ if(!rows.length)throw Error('유효한 Meta 행 없음');
+ RAW.meta=rows;RAW.amz=[];SOURCE_METRICS.meta=rows;SOURCE_METRICS.amz=[];
+ const palette=['#378ADD','#D4537E','#1D9E75','#9B59B6','#C47F17','#0891B2','#D65F2E'];
+ PEOPLE.splice(0,PEOPLE.length,...new Set(rows.map(r=>r.person)));
+ PEOPLE.forEach((p,i)=>{C[p] ||= palette[i%palette.length];CB[p] ||= C[p]+'22';CT[p] ||= C[p];});
+ [...new Set(rows.map(r=>r.product))].forEach((p,i)=>{PC[p]=palette[i%palette.length];PB[p]=PC[p]+'22';PT[p]=PC[p];});
+ for(const [id,fn] of [['creativeCreatorFilters',setCF],['wcCreatorFilter',setWCFilter]]){const el=document.getElementById(id);if(!el)continue;el.replaceChildren();for(const p of ['All',...PEOPLE]){let b=document.createElement('button');b.className='fb'+(p==='All'?' active':'');b.textContent=p;b.onclick=()=>fn('person',p,b);el.append(b);}}
+ const dates=rows.map(r=>r.date).sort();customFrom=dates[0];customTo=dates.at(-1);
+ for(const [id,v] of [['dateFrom',customFrom],['dateTo',customTo]]){const e=document.getElementById(id);e.min=customFrom;e.max=customTo;e.value=v;}
+ for(const id of ['latestFrom','latestTo'])document.getElementById(id).disabled=false;
+ const months=[...new Set(rows.map(r=>r.month))].sort();curMonth=months.at(-1);renderMonthPills(months);
+ document.getElementById('loadError').style.display='none';document.querySelectorAll('.pg').forEach(e=>e.style.display='');showLoading(false);
+ document.getElementById('dtcStatus').textContent='Meta '+rows.length+'행 · 날짜 오류 '+bad+'행 제외 · 소재명 미분류 '+rows.filter(r=>r.person===UNCLASSIFIED).length+'행';
+ refresh();
+}
+async function loadData(){
+ const file=document.getElementById('dtcFile').files[0],url=document.getElementById('dtcURL').value.trim();
+ if(!file&&!url){showLoading(false);document.getElementById('dtcStatus').textContent='RAW CSV를 선택하거나 승인된 RAW API URL을 입력하세요.';return;}
+ try{showLoading(true);let t;if(file)t=await file.text();else{const u=new URL(url);if(u.protocol!=='https:')throw Error('HTTPS만 지원');const res=await fetch(u,{cache:'no-store',credentials:'omit'});if(!res.ok)throw Error('HTTP '+res.status);t=await res.text();}
+ loadRows(t.trim().startsWith('[')?JSON.parse(t):parseCSV(t));
+ }catch(e){showLoading(false);const el=document.getElementById('loadError');el.style.display='block';el.textContent='데이터 로드 실패: '+e.message;}
+}
+
+function showLoading(show){
+  document.getElementById('loadingBar').style.display=show?'flex':'none';
+}
+
+function renderMonthPills(months){
+  const container=document.getElementById('monthly-pills');
+  container.innerHTML=months.map(m=>{
+    const lbl=monthLabel(m);
+    const active=m===curMonth?' active':'';
+    return '<button class="mpill'+active+'" onclick="switchMonth(\'' + m + '\',this)">'+lbl+'</button>';
+  }).join('');
+}
+
+function grp(arr,keys,vals){
+  const map={};
+  for(const r of arr){
+    const ck=keys.map(k=>r[k]).join('|||');
+    if(!map[ck]){map[ck]={};keys.forEach(k=>map[ck][k]=r[k]);vals.forEach(v=>map[ck][v]=0);}
+    vals.forEach(v=>map[ck][v]+=(r[v]||0));
+  }
+  return Object.values(map);
+}
+
+const SUM_FIELDS=['clicks','spend','impressions','views','purchases','revenue'];
+function metricsFor(rows){
+ const m=Object.fromEntries(SUM_FIELDS.map(k=>[k,rows.reduce((s,r)=>s+(r[k]??0),0)]));
+ return {...m,ctr:m.impressions>0?m.clicks/m.impressions*100:0,cpc:m.clicks>0?m.spend/m.clicks:0,cpa:m.purchases>0?m.spend/m.purchases:null,cvr:m.clicks>0?m.purchases/m.clicks*100:null,roas:estimatedRoas(m.revenue,m.spend)};
+}
+function computeData(from,to,campaignFilter=cFilters.campaign){
+ const meta=RAW.meta.filter(r=>r.date>=from&&r.date<=to);
+ const selected=meta.filter(r=>campaignFilter==='All'||r.campaign_name===campaignFilter);
+ const groups=new Map();
+ for(const r of selected){const k=JSON.stringify([r.identity_key,r.product,splitByCampaign?r.campaign_name:'']);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}
+ const ads=[...groups.values()].map(rs=>({...rs[0],...metricsFor(rs),amz_only:false,matched_amz:1,unmatched_spend:0}));
+ const total=metricsFor(meta),expected=metricsFor(selected),actual=metricsFor(ads);
+ return {ps:summarizeMetrics(meta,[],['person']),pm:summarizeMetrics(meta,[],['person','media']),daily:summarizeMetrics(meta,[],['date','person']).map(r=>({...r,p:r.person})),pp:summarizeMetrics(meta,[],['product','person']),psum:summarizeMetrics(meta,[],['product']),ads,total,integrity:{spendGap:actual.spend-expected.spend,purchasesGap:actual.purchases-expected.purchases,revenueGap:actual.revenue-expected.revenue,viewsGap:actual.views-expected.views}};
+}
+
+function getDateRange(){
+  if(dateMode==='monthly'){
+    const [year,month]=curMonth.split('-').map(Number);
+    const lastDay=new Date(year,month,0).getDate();
+    return{from:curMonth+'-01',to:curMonth+'-'+String(lastDay).padStart(2,'0')};
+  }
+  return{from:customFrom,to:customTo};
+}
+function D(){const{from,to}=getDateRange();return computeData(from,to);}
+function computeCreatorData(from,to){
+  const inRange=r=>r.date>=from&&r.date<=to&&isVisibleCreator(r.person,r.date);
+  const meta=RAW.meta.filter(inRange);
+  const amz=RAW.amz.filter(inRange);
+  return{
+    ps:summarizeMetrics(meta,amz,['person']),
+    pm:summarizeMetrics(meta,amz,['person','media']),
+    daily:summarizeMetrics(meta,amz,['date','person']).map(r=>({...r,p:r.person}))
+  };
+}
+function creatorData(){const{from,to}=getDateRange();return computeCreatorData(from,to);}
+function getDateLabel(){return dateMode==='monthly'?monthLabel(curMonth):customFrom+' ~ '+customTo;}
+function isNoAmz(){const{from,to}=getDateRange();return !RAW.meta.some(r=>r.date>=from&&r.date<=to);}
+
+function fmtLocalDate(d){
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function addDays(dateStr,n){
+  const d=new Date(dateStr+'T00:00:00');
+  d.setDate(d.getDate()+n);
+  return fmtLocalDate(d);
+}
+function daysBetween(from,to){
+  const days=[];
+  let cur=from;
+  while(cur<=to){days.push(cur);cur=addDays(cur,1);}
+  return days;
+}
+function isoWeekStart(dateStr){
+  const d=new Date(dateStr+'T00:00:00');
+  const dow=(d.getDay()+6)%7; // Mon=0..Sun=6
+  d.setDate(d.getDate()-dow);
+  return fmtLocalDate(d);
+}
+function weekLabel(weekStart){
+  const end=addDays(weekStart,6);
+  const fmt=s=>{const p=s.split('-');return parseInt(p[1],10)+'/'+parseInt(p[2],10);};
+  return fmt(weekStart)+'–'+fmt(end);
+}
+function weeksInRange(from,to){
+  const weeks=[];
+  let cur=isoWeekStart(from);
+  while(cur<=to){weeks.push(cur);cur=addDays(cur,7);}
+  return weeks;
+}
+function computeProductDaily(days){
+ const products=[...new Set(RAW.meta.filter(r=>days.includes(r.date)).map(r=>r.product))],byProduct={};
+ for(const p of products)byProduct[p]=days.map(date=>({date,...metricsFor(RAW.meta.filter(r=>r.date===date&&r.product===p))}));
+ return{days,products,byProduct};
+}
+function computeCreativeDaily(days,productFilter,personFilter){
+  const metadata=new Map(),dailyRows=new Map(),totalSpend=new Map();
+  days.forEach(date=>{
+    const ads=computeData(date,date,'All').ads;
+    ads.filter(r=>(productFilter==='All'||r.product===productFilter)&&(personFilter==='All'||r.person===personFilter)).forEach(r=>{
+      const key=JSON.stringify([r.identity_key,r.amz_only]);
+      if(!metadata.has(key))metadata.set(key,{key,ad_name:r.ad_name,person:r.person,product:r.product});
+      const dk=JSON.stringify([date,key]);
+      const row=dailyRows.get(dk)||{clicks:0,spend:0,impressions:0,purchases:0,revenue:0,matched_amz:0,unmatched_spend:0};
+      ['clicks','spend','impressions','purchases','revenue','matched_amz','unmatched_spend'].forEach(k=>row[k]+=(r[k]||0));
+      dailyRows.set(dk,row);
+      totalSpend.set(key,(totalSpend.get(key)||0)+r.spend);
+    });
+  });
+  const byCreative={};
+  metadata.forEach((info,key)=>{
+    byCreative[key]=days.map(date=>{
+      const r=dailyRows.get(JSON.stringify([date,key]))||{clicks:0,spend:0,impressions:0,purchases:0,revenue:0,matched_amz:0,unmatched_spend:0};
+      return{date,...r,ctr:r.impressions>0?r.clicks/r.impressions*100:0,cpc:r.clicks>0?r.spend/r.clicks:0,
+        cpa:r.purchases>0?r.spend/r.purchases:null,
+        roas:r.matched_amz>0?estimatedRoas(r.revenue,r.spend):null};
+    });
+  });
+  const creatives=[...metadata.values()].map(r=>({...r,totalSpend:totalSpend.get(r.key)}))
+    .filter(r=>r.totalSpend>WC_MIN_SPEND).sort((a,b)=>b.totalSpend-a.totalSpend);
+  return{days,creatives,byCreative};
+}
+
+function updateMeta(){
+ const lbl=getDateLabel(),d=computeData(...Object.values(getDateRange()),'All'),t=d.total;
+ const summary=document.getElementById('reconcileSummary');summary.hidden=false;
+ summary.textContent=lbl+' · 광고비 '+f(t.spend)+' · 매출 '+f(t.revenue)+' · ROAS '+(t.roas==null?'—':fd(t.roas)+'%')+' · '+(Object.values(d.integrity).every(v=>Math.abs(v)<0.005)?'원본 합계 일치':'합계 불일치');
+ ['creatorMeta','productMeta','creativeMeta','weeklyMeta','weeklyCreativeMeta'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=lbl+' · US DTC · Meta';});
+ document.getElementById('novNotice').style.display='none';
+}
+
+function refresh(){
+  updateMeta();
+  if(QA_VIEW)return;
+  if(curPage==='creator'){renderPCards();renderTrend();renderMedia();}
+  else if(curPage==='product')renderProdPage();
+  else if(curPage==='creative'){renderCampaignFilter();renderProdPills();renderCreativeTable();}
+  else if(curPage==='weekly')renderWeeklyPage();
+  else if(curPage==='weeklycreative')renderWeeklyCreativePage();
+}
+
+function setDateMode(mode,btn){
+  dateMode=mode;
+  document.querySelectorAll('.dmt').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('monthly-pills').style.display=mode==='monthly'?'flex':'none';
+  document.getElementById('custom-range').style.display=mode==='custom'?'flex':'none';
+  if(mode==='monthly')refresh();
+}
+function switchMonth(m,btn){
+  curMonth=m;
+  document.querySelectorAll('.mpill').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  refresh();
+}
+function setLatestDate(inputId){
+  const input=document.getElementById(inputId);
+  if(!input||!input.max)return;
+  input.value=input.max;
+  const df=document.getElementById('dateFrom'),dt=document.getElementById('dateTo');
+  if(df.value&&dt.value&&df.value>dt.value)dt.value=df.value;
+}
+function applyCustomRange(){
+  customFrom=document.getElementById('dateFrom').value;
+  customTo=document.getElementById('dateTo').value;
+  if(customFrom>customTo){alert('시작일이 종료일보다 늦을 수 없어요!');return;}
+  refresh();
+}
+function goPage(pg,btn){
+  curPage=pg;
+  document.querySelectorAll('.pg').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(x=>x.classList.remove('active'));
+  document.getElementById('pg-'+pg).classList.add('active');
+  btn.classList.add('active');
+  if(pg==='product')renderProdPage();
+  else if(pg==='creative'){renderCampaignFilter();renderProdPills();renderCreativeTable();}
+  else if(pg==='weekly')renderWeeklyPage();
+  else if(pg==='weeklycreative')renderWeeklyCreativePage();
+}
+
+function renderPCards(){
+  const data=creatorData();
+  const ps=data.ps||[];
+  const pm=data.pm||[];
+  const sorted={
+    clicks:[...ps].sort((a,b)=>b.clicks-a.clicks).map(x=>x.person),
+    ctr:[...ps].sort((a,b)=>b.ctr-a.ctr).map(x=>x.person),
+    cpc:[...ps].sort((a,b)=>a.cpc-b.cpc).map(x=>x.person),
+    purchases:[...ps].sort((a,b)=>b.purchases-a.purchases).map(x=>x.person),
+    roas:[...ps].sort((a,b)=>b.roas-a.roas).map(x=>x.person)
+  };
+  const rl={clicks:'clicks',ctr:'CTR',cpc:'CPC (lower)',purchases:'purchases',roas:'ROAS'};
+  const noAmz=isNoAmz();
+  document.getElementById('pcards').innerHTML=ps.map(p=>{
+    const rank=sorted[cM].indexOf(p.person)+1;
+    const vdo=pm.find(m=>m.person===p.person&&m.media==='vdo');
+    const img=pm.find(m=>m.person===p.person&&m.media==='img');
+    const tc=(vdo?.clicks||0)+(img?.clicks||0);
+    const vp=tc>0?Math.round((vdo?.clicks||0)/tc*100):0;
+    return '<div class="pcard">'+
+      '<div class="ph"><div class="av" style="background:'+CB[p.person]+';color:'+CT[p.person]+'">'+p.person[0]+'</div>'+
+      '<div><div class="pname">'+creatorDisplayName(p.person)+'</div><div class="prank">Rank #'+rank+' by '+rl[cM]+'</div></div></div>'+
+      '<div class="srow">'+
+      '<div class="st"><div class="stl">Clicks</div><div class="stv">'+f(p.clicks)+'</div></div>'+
+      '<div class="st"><div class="stl">CTR</div><div class="stv">'+fd(p.ctr)+'%</div></div>'+
+      '<div class="st"><div class="stl">CPC</div><div class="stv">₩'+f(p.cpc)+'</div></div>'+
+      '</div><div class="srow">'+
+      '<div class="st"><div class="stl">Spend</div><div class="stv sm">₩'+f(p.spend)+'</div></div>'+
+      '<div class="st"><div class="stl">Purchases</div><div class="stv'+(p.purchases>0?' good':'')+'">'+(noAmz?'—':p.purchases)+'</div></div>'+
+      '<div class="st"><div class="stl">ROAS</div><div class="stv'+(p.roas>0?' good':'')+'">'+((noAmz||p.roas===null)?'—':fd(p.roas)+'%')+'</div></div>'+
+      '</div>'+
+      '<div class="mlabels"><span>Video '+vp+'%</span><span>Image '+(100-vp)+'%</span></div>'+
+      '<div class="btrack"><div class="bfill" style="width:'+vp+'%;background:'+C[p.person]+'"></div></div>'+
+      '</div>';
+  }).join('');
+}
+
+function renderTrend(){
+  const d=creatorData().daily||[];
+  const irisLegend=document.getElementById('creatorLegendIris');
+  if(irisLegend)irisLegend.style.display=d.some(r=>r.person==='Iris')?'flex':'none';
+  const labels={clicks:'Daily clicks',ctr:'Daily CTR (%)',cpc:'Daily CPC (₩)',purchases:'Daily purchases',roas:'Daily ROAS (%)'};
+  document.getElementById('trendT').textContent=labels[cM]+' by creator';
+  const dates=[...new Set(d.map(r=>r.date))].sort();
+  const ds=function(person){return{label:person,
+    data:dates.map(dt=>{const r=d.find(x=>x.date===dt&&x.p===person);return r?r[cM]:null;}),
+    borderColor:C[person],backgroundColor:C[person]+'22',
+    borderWidth:2,pointRadius:2,pointHoverRadius:5,spanGaps:true,tension:.3,fill:false};};
+  const ctx=document.getElementById('trendC').getContext('2d');
+  if(tC)tC.destroy();
+  tC=new Chart(ctx,{
+    type:'line',
+    data:{labels:dates,datasets:[...new Set(d.map(r=>r.p))].map(ds)},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{
+        x:{ticks:{font:{size:11},color:'#888',maxRotation:45,autoSkip:true,maxTicksLimit:18,callback:function(v,i){const d=dates[i];if(!d)return d;const p=d.split('-');return parseInt(p[1],10)+'/'+parseInt(p[2],10);}},grid:{display:false}},
+        y:{ticks:{font:{size:11},color:'#888'},grid:{color:'rgba(128,128,128,.1)'}}
+      }
+    }
+  });
+}
+
+function renderMedia(){
+  const pm=creatorData().pm||[];
+  const ppl=[...new Set(pm.map(r=>r.person))];
+  const gv=function(p,m){const r=pm.find(x=>x.person===p&&x.media===m);return r?r[cM]:0;};
+  const mlabels={clicks:'Clicks',ctr:'CTR (%)',cpc:'CPC (₩)',purchases:'Purchases',roas:'ROAS (%)'};
+  document.getElementById('mediaT').textContent='Video vs image — '+mlabels[cM]+' by creator';
+  const ctx=document.getElementById('mediaC').getContext('2d');
+  if(mC)mC.destroy();
+  mC=new Chart(ctx,{
+    type:'bar',
+    data:{labels:ppl,datasets:[
+      {label:'Video',data:ppl.map(p=>gv(p,'vdo')),backgroundColor:ppl.map(p=>C[p]),borderRadius:4,barPercentage:.42},
+      {label:'Image',data:ppl.map(p=>gv(p,'img')),backgroundColor:ppl.map(p=>C[p]+'55'),borderRadius:4,barPercentage:.42}
+    ]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{
+        x:{ticks:{font:{size:12},color:'#888'},grid:{display:false}},
+        y:{ticks:{font:{size:11},color:'#888'},grid:{color:'rgba(128,128,128,.1)'}}
+      }
+    }
+  });
+}
+
+function switchM(m,btn){
+  cM=m;document.querySelectorAll('#mtabs .tab').forEach(b=>b.classList.remove('active'));btn.classList.add('active');
+  renderPCards();renderTrend();renderMedia();
+}
+
+function activeProductSetForPeriod(){
+  // A product is active if at least one source row in the selected period has
+  // nonzero Meta spend, Meta impressions, or Amazon purchases.
+  const {from,to}=getDateRange();
+  const products=new Set();
+  RAW.meta.forEach(r=>{
+    if(r.date>=from&&r.date<=to&&r.product&&r.product!==UNCLASSIFIED
+      &&(r.spend!==0||r.impressions!==0))products.add(r.product);
+  });
+  RAW.amz.forEach(r=>{
+    if(r.date>=from&&r.date<=to&&r.product&&r.product!==UNCLASSIFIED
+      &&r.purchases!==0)products.add(r.product);
+  });
+  return products;
+}
+function renderProdPage(){
+  const activeProducts=activeProductSetForPeriod();
+  renderPSum(activeProducts);
+  renderPDGrid(activeProducts);
+}
+function renderWeeklyPage(){renderWeekPills();renderWeeklyCharts();}
+
+function renderPSum(activeProducts=activeProductSetForPeriod()){
+  const ps=(D().psum||[]).filter(r=>activeProducts.has(r.product));
+  const noAmz=isNoAmz();
+  document.getElementById('psgrid').innerHTML=ps.map(p=>{
+    return '<div class="pscard">'+
+      '<div class="psname" style="color:'+(PC[p.product]||'var(--text)')+'">'+(p.product||'—')+'</div>'+
+      '<div class="pml">Clicks</div><div class="pmv">'+f(p.clicks)+'</div>'+
+      '<div class="pml">CTR</div><div class="pmv">'+fd(p.ctr)+'%</div>'+
+      '<div class="pml">Spend</div><div class="pmv">₩'+f(p.spend)+'</div>'+
+      '<div class="pml">CPC</div><div class="pmv">₩'+f(p.cpc)+'</div>'+
+      '<div class="pml">Purchases</div><div class="pmv" style="color:'+(p.purchases>0?'#0F6E56':'var(--muted)')+'">'+(noAmz?'—':(p.purchases||'—'))+'</div>'+
+      '<div class="pml">ROAS</div><div class="pmv" style="color:'+(p.roas>0?'#0F6E56':'var(--muted)')+'">'+((noAmz||p.roas===null)?'—':fd(p.roas)+'%')+'</div>'+
+      '</div>';
+  }).join('');
+}
+
+function renderPDGrid(activeProducts=activeProductSetForPeriod()){
+  const m=cPM;
+  const pp=(D().pp||[]).filter(r=>activeProducts.has(r.product)&&r.person!==UNCLASSIFIED);
+  const prods=[...new Set(pp.map(r=>r.product))];
+  const mLabels={clicks:'CLICKS',ctr:'CTR',cpc:'CPC',spend:'SPEND',purchases:'PURCHASES',cpa:'CPA',roas:'ROAS'};
+  document.getElementById('pdgrid').innerHTML=prods.map(function(prod){
+    const rows=pp.filter(r=>r.product===prod);
+    const vals=rows.map(r=>r[m]).filter(v=>v>0);
+    const mx=vals.length?Math.max(...vals):1;
+    let html='<div class="pdcard"><div class="pdname"><span style="color:'+(PC[prod]||'var(--text)')+'">'+prod+'</span>'+
+      '<span class="ptag">'+mLabels[m]+'</span></div>';
+    rows.sort((a,b)=>b[m]-a[m]).forEach(function(r){
+      const val=r[m]||0;
+      const pct=mx>0&&val>0?Math.round(val/mx*100):0;
+      let dv=m==='clicks'?f(val):(m==='ctr'||m==='roas')?(r[m]===null?'—':fd(val)+'%'):m==='purchases'?(val>0?val+'건':'—'):(val>0?'₩'+f(val):'—');
+      html+='<div class="crow">'+
+        '<div class="clabel"><span class="cdot" style="background:'+C[r.person]+'"></span><span class="cname">'+r.person+'</span></div>'+
+        '<div class="cbw"><div class="cbt"><div class="cbf" style="width:'+pct+'%;background:'+C[r.person]+'"></div></div></div>'+
+        '<div class="cval" style="color:var(--text)">'+dv+'</div>'+
+        '</div>';
+    });
+    html+='</div>';
+    return html;
+  }).join('');
+}
+
+function renderWeekPills(){
+  const pillsEl=document.getElementById('weekPills'),noteEl=document.getElementById('weeklyNote');
+  if(dateMode==='custom'){
+    pillsEl.style.display='none';
+    pillsEl.innerHTML='';
+    if(noteEl)noteEl.textContent='선택한 기간의 일별 추이';
+    return;
+  }
+  pillsEl.style.display='flex';
+  if(noteEl)noteEl.textContent='선택한 기간의 일별 추이 · 중복 선택 가능';
+  const{from,to}=getDateRange();
+  const weeks=weeksInRange(from,to);
+  if(!weeks.length)return;
+  curWeeks=new Set([...curWeeks].filter(w=>weeks.includes(w)));
+  if(!curWeeks.size)curWeeks.add(weeks[0]);
+  pillsEl.innerHTML=weeks.map(w=>{
+    const active=curWeeks.has(w)?' active':'';
+    return '<button class="fb'+active+'" onclick="toggleWeek(\''+w+'\',this)">'+weekLabel(w)+'</button>';
+  }).join('');
+}
+function toggleWeek(w,btn){
+  if(curWeeks.has(w))curWeeks.delete(w);else curWeeks.add(w);
+  btn.classList.toggle('active');
+  renderWeeklyCharts();
+}
+function getWeeklyDays(){
+  if(dateMode==='custom'){
+    const{from,to}=getDateRange();
+    return daysBetween(from,to);
+  }
+  return[...curWeeks].sort().flatMap(w=>{const a=[];for(let i=0;i<7;i++)a.push(addDays(w,i));return a;});
+}
+function renderWeeklyCharts(){
+  const myGen=++weeklyRenderGen;
+  const container=document.getElementById('weeklyCharts');
+  weeklyCharts.forEach(c=>c.destroy());
+  weeklyCharts=[];
+  const days=getWeeklyDays();
+  if(!days.length){container.innerHTML='<div class="no-data">표시할 기간을 선택해주세요.</div>';return;}
+  const{products,byProduct}=computeProductDaily(days);
+  const mLabels={purchases:'Purchases',roas:'ROAS (%)'};
+  const dayLabels=days.map(d=>{const p=d.split('-');return parseInt(p[1],10)+'/'+parseInt(p[2],10);});
+  const rangeLabel=dayLabels[0]+'–'+dayLabels[dayLabels.length-1];
+  if(!products.length){container.innerHTML='<div class="no-data">이 기간에는 데이터가 없어요.</div>';return;}
+  const dense=days.length>60;
+  container.innerHTML=products.map(function(p,i){
+    return '<div class="ccard"><div class="ctop"><div class="ctitle">'+
+      '<span style="color:'+(PC[p]||'var(--text)')+'">'+p+'</span> — '+mLabels[cWM]+' ('+rangeLabel+')'+
+      '</div></div><div style="position:relative;width:100%;height:180px;"><canvas id="wchart-'+i+'"></canvas></div></div>';
+  }).join('');
+  // Chart creation is spread across separate tasks so a wide date range
+  // (many points × many product charts) can't block the main thread long
+  // enough to trigger the browser's "page unresponsive" warning.
+  products.forEach(function(p,i){
+    setTimeout(function(){
+      if(myGen!==weeklyRenderGen)return;
+      const canvas=document.getElementById('wchart-'+i);
+      if(!canvas)return;
+      const color=PC[p]||'#378ADD';
+      const data=byProduct[p].map(r=>r[cWM]===null?null:(r[cWM]||0));
+      weeklyCharts.push(new Chart(canvas.getContext('2d'),{
+        type:'line',
+        data:{labels:dayLabels,datasets:[{data,borderColor:color,backgroundColor:color+'22',borderWidth:2,pointRadius:dense?0:3,pointHoverRadius:5,tension:.3,fill:true}]},
+        options:{
+          responsive:true,maintainAspectRatio:false,
+          animation:false,
+          plugins:{legend:{display:false}},
+          scales:{
+            x:{ticks:{font:{size:11},color:'#888',maxRotation:45,autoSkip:true,maxTicksLimit:20},grid:{display:false}},
+            y:{ticks:{font:{size:11},color:'#888'},grid:{color:'rgba(128,128,128,.1)'}}
+          }
+        }
+      }));
+    },0);
+  });
+}
+
+function switchPM(m,btn){
+  cPM=m;document.querySelectorAll('#pmtabs .pmtab').forEach(b=>b.classList.remove('active'));btn.classList.add('active');
+  renderPDGrid();
+}
+function switchWM(m,btn){
+  cWM=m;document.querySelectorAll('#wpmtabs .pmtab').forEach(b=>b.classList.remove('active'));btn.classList.add('active');
+  renderWeeklyCharts();
+}
+
+function renderWeeklyCreativePage(){renderWeekPillsWC();renderWCProdPills();renderWeeklyCreativeCharts();}
+function renderWeekPillsWC(){
+  const pillsEl=document.getElementById('weekPillsWC');
+  const{from,to}=getDateRange();
+  const weeks=weeksInRange(from,to);
+  if(!weeks.length)return;
+  curWeeksWC=new Set([...curWeeksWC].filter(w=>weeks.includes(w)));
+  if(!curWeeksWC.size)curWeeksWC.add(weeks[0]);
+  pillsEl.innerHTML=weeks.map(w=>{
+    const active=curWeeksWC.has(w)?' active':'';
+    return '<button class="fb'+active+'" onclick="toggleWeekWC(\''+w+'\',this)">'+weekLabel(w)+'</button>';
+  }).join('');
+}
+function toggleWeekWC(w,btn){
+  if(curWeeksWC.has(w))curWeeksWC.delete(w);else curWeeksWC.add(w);
+  btn.classList.toggle('active');
+  renderWeeklyCreativeCharts();
+}
+function switchWCM(m,btn){
+  cWCM=m;document.querySelectorAll('#wcpmtabs .pmtab').forEach(b=>b.classList.remove('active'));btn.classList.add('active');
+  renderWeeklyCreativeCharts();
+}
+function renderWCProdPills(){
+  const prods=['All',...new Set(RAW.meta.map(r=>r.product).filter(Boolean))];
+  document.getElementById('wcProdPills').innerHTML=prods.map(function(p){
+    const isActive=cFiltersWC.product===p;
+    const bg=isActive?(p==='All'?'var(--surface2)':(PB[p]||'var(--surface2)')):'transparent';
+    const tc=isActive?(p==='All'?'var(--text)':(PT[p]||'var(--text)')):'var(--muted)';
+    const bc=isActive?(p==='All'?'var(--text)':(PC[p]||'var(--text)')):'var(--border)';
+    return '<button class="prod-pill'+(isActive?' active':'')+'" style="background:'+bg+';color:'+tc+';border-color:'+bc+'" onclick="setWCFilter(\'product\',\''+p+'\',this)">'+p+'</button>';
+  }).join('');
+}
+function setWCFilter(key,val,btn){
+  cFiltersWC[key]=val;
+  if(key==='product')renderWCProdPills();
+  else{
+    document.querySelectorAll('#wcCreatorFilter .fb').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+  }
+  renderWeeklyCreativeCharts();
+}
+function renderWeeklyCreativeCharts(){
+  const myGen=++weeklyCreativeRenderGen;
+  const container=document.getElementById('weeklyCreativeCharts');
+  weeklyCreativeCharts.forEach(c=>c.destroy());
+  weeklyCreativeCharts=[];
+  const days=[...curWeeksWC].sort().flatMap(w=>{const a=[];for(let i=0;i<7;i++)a.push(addDays(w,i));return a;});
+  if(!days.length){container.innerHTML='<div class="no-data">표시할 기간을 선택해주세요.</div>';return;}
+  const{creatives,byCreative}=computeCreativeDaily(days,cFiltersWC.product,cFiltersWC.person);
+  const mLabels={purchases:'Purchases',roas:'ROAS (%)'};
+  const dayLabels=days.map(d=>{const p=d.split('-');return parseInt(p[1],10)+'/'+parseInt(p[2],10);});
+  const rangeLabel=dayLabels[0]+'–'+dayLabels[dayLabels.length-1];
+  if(!creatives.length){container.innerHTML='<div class="no-data">조건에 맞는 소재가 없어요 (광고비 ₩'+f(WC_MIN_SPEND)+' 이상).</div>';return;}
+  const dense=days.length>60;
+  const{from:imgFrom,to:imgTo}=getDateRange();
+  container.innerHTML=creatives.map(function(c,i){
+    const thumbUrl=getAdImg(c.ad_name,c.product,c.person,imgFrom,imgTo);
+    const thumbHtml=thumbUrl?'<img class="ad-thumb" src="'+thumbUrl+'" loading="lazy" onerror="this.style.display=&quot;none&quot;" onclick="openImg(\''+thumbUrl+'\')" style="cursor:zoom-in;flex-shrink:0;">':'<div class="ad-thumb" style="flex-shrink:0;"></div>';
+    return '<div class="ccard"><div style="display:flex;gap:12px;align-items:flex-start;">'+
+      thumbHtml+
+      '<div style="flex:1;min-width:0;">'+
+      '<div class="ctitle">'+
+      '<span style="color:'+(PC[c.product]||'var(--text)')+'">'+esc(c.ad_name||'—')+'</span> '+
+      '<span class="ptag">'+c.product+'</span> '+
+      '<span class="pp" style="background:'+(CB[c.person]||'var(--surface2)')+';color:'+(CT[c.person]||'var(--muted)')+';margin-left:4px">'+c.person+'</span>'+
+      ' — '+mLabels[cWCM]+' ('+rangeLabel+')'+
+      '</div>'+
+      '<div style="position:relative;width:100%;height:180px;"><canvas id="wcchart-'+i+'"></canvas></div>'+
+      '</div></div></div>';
+  }).join('');
+  creatives.forEach(function(c,i){
+    setTimeout(function(){
+      if(myGen!==weeklyCreativeRenderGen)return;
+      const canvas=document.getElementById('wcchart-'+i);
+      if(!canvas)return;
+      const color=PC[c.product]||'#378ADD';
+      const data=byCreative[c.key].map(r=>r[cWCM]===null?null:(r[cWCM]||0));
+      weeklyCreativeCharts.push(new Chart(canvas.getContext('2d'),{
+        type:'line',
+        data:{labels:dayLabels,datasets:[{data,borderColor:color,backgroundColor:color+'22',borderWidth:2,pointRadius:dense?0:3,pointHoverRadius:5,tension:.3,fill:true}]},
+        options:{
+          responsive:true,maintainAspectRatio:false,
+          animation:false,
+          plugins:{legend:{display:false}},
+          scales:{
+            x:{ticks:{font:{size:11},color:'#888',maxRotation:45,autoSkip:true,maxTicksLimit:20},grid:{display:false}},
+            y:{ticks:{font:{size:11},color:'#888'},grid:{color:'rgba(128,128,128,.1)'}}
+          }
+        }
+      }));
+    },0);
+  });
+}
+
+function renderCampaignFilter(){
+  const sel=document.getElementById('campaignFilter');
+  if(!sel)return;
+  const{from,to}=getDateRange();
+  const campaigns=[...new Set(RAW.meta.filter(r=>r.date>=from&&r.date<=to).map(r=>r.campaign_name).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  if(cFilters.campaign!=='All'&&!campaigns.includes(cFilters.campaign))cFilters.campaign='All';
+  sel.replaceChildren();
+  sel.add(new Option('전체 캠페인','All'));
+  campaigns.forEach(c=>sel.add(new Option(c,c)));
+  sel.value=cFilters.campaign;
+}
+function setCampaignFilter(campaign){
+  cFilters.campaign=campaign||'All';
+  adPage=0;
+  renderProdPills();
+  renderCreativeTable();
+}
+
+function renderProdPills(){
+  // Period/campaign-scoped creative rows: show a product when ANY ad spend,
+  // impressions, or Amazon purchases are nonzero. This includes Amazon-only rows
+  // when all campaigns are selected (their campaign cannot be verified).
+  const ads=D().ads||[];
+  const prods=['All',...new Set(ads.map(a=>a.product).filter(Boolean))];
+  // Reset a previously selected product if it was not active in the new period/campaign.
+  if(!prods.includes(cFilters.product)){cFilters.product='All';adPage=0;}
+  document.getElementById('prodPills').innerHTML=prods.map(function(p){
+    const isActive=cFilters.product===p;
+    const bg=isActive?(p==='All'?'var(--surface2)':(PB[p]||'var(--surface2)')):'transparent';
+    const tc=isActive?(p==='All'?'var(--text)':(PT[p]||'var(--text)')):'var(--muted)';
+    const bc=isActive?(p==='All'?'var(--text)':(PC[p]||'var(--text)')):'var(--border)';
+    return '<button class="prod-pill'+(isActive?' active':'')+'" style="background:'+bg+';color:'+tc+';border-color:'+bc+'" onclick="setProdFilter(\'' + p + '\',this)">'+p+'</button>';
+  }).join('');
+}
+function setProdFilter(p,btn){cFilters.product=p;adPage=0;renderProdPills();renderCreativeTable();}
+
+function setCF(key,val,btn){
+  cFilters[key]=val;
+  const group=key==='person'?['All',...PEOPLE,'Partnership']:['All','vdo','img'];
+  document.querySelectorAll(key==='person' ? '#creativeCreatorFilters .fb' : '#creativeMediaFilters .fb').forEach(function(b){
+    const txt=b.textContent.trim();
+    const inGroup=group.some(g=>g===txt||(g==='vdo'&&txt==='Video')||(g==='img'&&txt==='Image'));
+    if(inGroup)b.classList.remove('active');
+  });
+  btn.classList.add('active');
+  adPage=0;renderCreativeTable();
+}
+
+function toggleSplitCampaign(){
+  splitByCampaign=!splitByCampaign;
+  const btn=document.getElementById('splitCampaignBtn');
+  btn.classList.toggle('active',splitByCampaign);
+  // Insert/remove Campaign column header
+  const thead=document.getElementById('creativeThead');
+  const existing=document.getElementById('campaignTh');
+  if(splitByCampaign&&!existing){
+    const th=document.createElement('th');th.id='campaignTh';th.textContent='캠페인';
+    thead.insertBefore(th,thead.children[4]); // after Creator
+  }else if(!splitByCampaign&&existing){existing.remove();}
+  adPage=0;renderCreativeTable();
+}
+function setCS(s,btn){
+  if(s===cSort)cSortDir*=-1;else{cSort=s;cSortDir=-1;}
+  if(btn){document.querySelectorAll('.sort-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');}
+  adPage=0;renderCreativeTable();
+}
+
+function renderCreativeTable(){
+  // Hide Stella and unidentified attribution rows only from this list; preserve all source totals.
+  let ads=D().ads||[];
+  if(cFilters.product!=='All')ads=ads.filter(a=>a.product===cFilters.product);
+  if(cFilters.person!=='All')ads=ads.filter(a=>a.person===cFilters.person);
+  if(cFilters.media!=='All')ads=ads.filter(a=>a.media===cFilters.media);
+  if(adNameSearch)ads=ads.filter(a=>a.ad_name&&a.ad_name.toLowerCase().includes(adNameSearch));
+  ads.sort(function(a,b){
+    // An unavailable CVR stays below valid rates in both sort directions.
+    if(cSort==='cvr'&&(a.cvr==null||b.cvr==null))return (a.cvr==null?1:0)-(b.cvr==null?1:0);
+    const av=a[cSort]||0,bv=b[cSort]||0;
+    if(typeof av==='string')return cSortDir*av.localeCompare(bv);
+    return cSortDir*(av-bv);
+  });
+  if(!ads.length){
+    document.getElementById('creativeTbody').innerHTML='<tr><td colspan="'+(splitByCampaign?15:14)+'" class="no-data">해당 조건의 소재가 없어요.</td></tr>';
+    document.getElementById('adPagination').innerHTML='';
+    return;
+  }
+  const totalPages=Math.ceil(ads.length/ADS_PER_PAGE);
+  if(adPage>=totalPages)adPage=totalPages-1;
+  const start=adPage*ADS_PER_PAGE,end=start+ADS_PER_PAGE;
+  const pageAds=ads.slice(start,end);
+  const {from:imgFrom,to:imgTo}=getDateRange();
+  const rb=['#B5D4F4','#D3D1C7','#FAC775'],rt=['#0C447C','#444441','#633806'];
+  document.getElementById('creativeTbody').innerHTML=pageAds.map(function(a,idx){
+    var i=start+idx;
+    var thumbUrl=getAdImg(a.ad_name,a.product,a.person,imgFrom,imgTo,a.media);
+    var thumbHtml=thumbUrl?'<img class="ad-thumb" src="'+thumbUrl+'" loading="lazy" onerror="this.style.display=&quot;none&quot;" onclick="openImg(\''+thumbUrl+'\')" style="cursor:zoom-in">':'';
+    return '<tr>'+
+      '<td style="padding-left:14px"><span class="rank-num" style="background:'+(i<3?rb[i]:'var(--surface2)')+';color:'+(i<3?rt[i]:'var(--muted)')+'">'+(i+1)+'</span></td>'+
+      '<td style="font-weight:600;max-width:200px;overflow:hidden;text-overflow:ellipsis" title="'+esc(a.ad_name||'')+'">'+esc(a.ad_name||'—')+'</td>'+
+      '<td class="ad-thumb-cell">'+thumbHtml+'</td>'+
+      '<td><span class="pp" style="background:'+(CB[a.person]||'var(--surface2)')+';color:'+(CT[a.person]||'var(--muted)')+'">'+esc((a.person==='Partner'&&a.ad_name)?a.ad_name:a.person)+'</span></td>'+
+      (splitByCampaign?'<td style="font-size:12px;color:var(--muted)">'+esc(a.campaign_type||'—')+'</td>':'')+
+      '<td>'+(a.media?'<span class="bdg '+(a.media==='vdo'?'bvdo':'bimg')+'">'+(a.media==='vdo'?'Video':'Image')+'</span>':'—')+'</td>'+
+      '<td>'+f(a.impressions)+'</td>'+'<td>'+f(a.views)+'</td>'+'<td style="font-weight:600">'+f(a.clicks)+'</td>'+
+      '<td style="font-size:12px">₩'+f(a.spend)+'</td>'+
+      '<td>'+fd(a.ctr)+'%</td>'+
+      '<td>₩'+f(a.cpc)+'</td>'+
+      '<td style="font-weight:600;color:'+(a.purchases>0?'#0F6E56':'var(--muted)')+'">'+(a.amz_only||a.matched_amz>0?f(a.purchases)+'건':'—')+'</td>'+
+      '<td style="font-weight:600">'+(a.cvr==null?'—':fd(a.cvr)+'%')+'</td>'+
+      '<td style="font-weight:600;color:'+(a.roas>0?'#0F6E56':'var(--muted)')+'">'+(a.roas===null?'—':fd(a.roas)+'%')+'</td>'+
+      '</tr>';
+  }).join('');
+  // Pagination
+  var pgHtml='<button class="pg-btn" aria-label="첫 페이지" onclick="goAdPage(0)"'+(adPage===0?' disabled':'')+'>«</button>';
+  pgHtml+='<button class="pg-btn" aria-label="이전 페이지" onclick="goAdPage('+(adPage-1)+')"'+(adPage===0?' disabled':'')+'>‹</button>';
+  const pageStart=Math.max(0,Math.min(adPage-2,totalPages-5));
+  const pageEnd=Math.min(totalPages,pageStart+5);
+  if(pageStart>0)pgHtml+='<span class="pg-ellipsis" aria-hidden="true">…</span>';
+  for(var p=pageStart;p<pageEnd;p++){
+    pgHtml+='<button class="pg-btn'+(p===adPage?' active':'')+'" aria-label="'+(p+1)+'페이지"'+(p===adPage?' aria-current="page"':'')+' onclick="goAdPage('+p+')">'+(p+1)+'</button>';
+  }
+  if(pageEnd<totalPages)pgHtml+='<span class="pg-ellipsis" aria-hidden="true">…</span>';
+  pgHtml+='<button class="pg-btn" aria-label="다음 페이지" onclick="goAdPage('+(adPage+1)+')"'+(adPage>=totalPages-1?' disabled':'')+'>›</button>';
+  pgHtml+='<button class="pg-btn" aria-label="마지막 페이지" onclick="goAdPage('+(totalPages-1)+')"'+(adPage>=totalPages-1?' disabled':'')+'>»</button>';
+  pgHtml+='<span class="pg-info">'+(start+1)+'–'+Math.min(end,ads.length)+' / '+ads.length+'개</span>';
+  document.getElementById('adPagination').innerHTML=pgHtml;
+}
+
+function goAdPage(p){adPage=p;renderCreativeTable();document.getElementById('creativeTable').scrollIntoView({behavior:'smooth'});}
+
+window.checkTotals=function(){const d=D();return {total:d.total,integrity:d.integrity,ok:Object.values(d.integrity).every(v=>Math.abs(v)<0.005)};};
+document.getElementById('dtcFile').addEventListener('change',loadData);
+loadData();
+</script>
+
+<!-- Image modal -->
+<div id="imgModal" onclick="this.style.display='none'" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;cursor:zoom-out;align-items:center;justify-content:center;">
+  <img id="imgModalImg" style="max-width:90vw;max-height:90vh;border-radius:10px;object-fit:contain;box-shadow:0 8px 40px rgba(0,0,0,.5);">
+</div>
+<script>function openImg(u){
+  document.getElementById('imgModalImg').src=u.replace(/=s\d+$/,'=s0');
+  document.getElementById('imgModal').style.display='flex';
+}</script>
+<footer id="roasLogic" class="note" style="max-width:1200px;margin:0 auto;padding:0 1.5rem 1.5rem;">
+  <p class="creative-cvr-note">CVR = RAW 구매 ÷ 클릭 × 100 · 분모 0: —</p>
+  <p>ROAS = RAW 매출 ÷ 광고비 × 100 (보정 없음). 금액은 RAW 통화 기준.</p>
+</footer>
+</body>
+</html>
+
