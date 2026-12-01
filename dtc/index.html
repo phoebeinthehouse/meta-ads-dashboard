@@ -215,7 +215,7 @@ tr:last-child td{border-bottom:none;}tr:hover td{background:var(--surface2);}
 <div id="loadError" style="display:none;max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:#FAEEDA;border-radius:8px;font-size:13px;color:#633806;"></div>
 <div id="reconcileSummary" hidden style="max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:var(--surface2);border-radius:8px;font-size:13px;"></div>
 <div id="attributionNotice" hidden style="display:none;max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:#FAEEDA;border-radius:8px;font-size:13px;color:#633806;"></div>
-<style>@keyframes spin{{to{{transform:rotate(360deg)}}}}</style>
+<style>@keyframes spin{to{transform:rotate(360deg)}}</style>
 
 <div class="pg active" id="pg-creator">
   <div class="top-bar">
@@ -430,7 +430,7 @@ const PT={'GPG':'#3C3489','PCO':'#085041','BCA/BPD':'#993C1D','PCM':'#633806','G
 const PEOPLE=['Lina','Sarah','Phoebe','Iris','Donnie','Lia','Seoyoon','Stella'];
 const UNCLASSIFIED='미분류';
 function estimatedRoas(revenue,spend){return spend>0?revenue/spend*100:null;}
-function creatorDisplayName(person){return person;}
+function creatorDisplayName(person){return esc(person);}
 function isVisibleCreator(){return true;}
 const PAGE_PARAMS=new URLSearchParams(window.location?.search||'');
 const QA_VIEW=false;
@@ -476,6 +476,7 @@ function summarizeMetrics(meta,unused,keys){
 }
 
 function rawDate(v){
+ if(typeof v==='number'&&!Number.isFinite(v))return null;
  if(typeof v==='number'||/^\d{5}$/.test(String(v)))return new Date(Date.UTC(1899,11,30)+Number(v)*86400000).toISOString().slice(0,10);
  const m=String(v??'').trim().match(/^(\d{4})[-/.]\s*(\d{1,2})[-/.]\s*(\d{1,2})/);if(!m)return null;
  const d=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'),t=new Date(d+'T00:00:00Z');return Number.isFinite(+t)&&t.toISOString().slice(0,10)===d?d:null;
@@ -505,17 +506,17 @@ function loadRows(data){
  for(const [id,v] of [['dateFrom',customFrom],['dateTo',customTo]]){const e=document.getElementById(id);e.min=customFrom;e.max=customTo;e.value=v;}
  for(const id of ['latestFrom','latestTo'])document.getElementById(id).disabled=false;
  const months=[...new Set(rows.map(r=>r.month))].sort();curMonth=months.at(-1);renderMonthPills(months);
- document.getElementById('loadError').style.display='none';document.querySelectorAll('.pg').forEach(e=>e.style.display='');showLoading(false);
+ document.getElementById('loadError').style.display='none';dataReady=true;document.querySelectorAll('.pg').forEach(e=>e.style.display='');document.querySelectorAll('.nav-tab:not(a),.date-bar button,.date-bar input').forEach(e=>e.disabled=false);showLoading(false);
  document.getElementById('dtcStatus').textContent='Meta '+rows.length+'행 · 날짜 오류 '+bad+'행 제외 · 소재명 미분류 '+rows.filter(r=>r.person===UNCLASSIFIED).length+'행';
  refresh();
 }
 const CLIENT_ID='1051553923132-3t6r5i68v5ee43cgjak07h3ibb30cd09.apps.googleusercontent.com';
 const SHEET_ID='10v_FoeIpq93l0ntxvb42CP1v1l9e_jMLa-SPu-GF73Y';
 const SCOPES='https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/drive.readonly';
-let accessToken='',authGeneration=0,expiresAt=0,tokenClient=null;
+let accessToken='',authGeneration=0,expiresAt=0,tokenClient=null,expiryTimer=null,dataReady=false;
 function setAuthStatus(s){document.getElementById('dtcAuthStatus').textContent=s;}
-function clearSession(){authGeneration++;accessToken='';expiresAt=0;RAW.meta=[];RAW.amz=[];SOURCE_METRICS.meta=[];SOURCE_METRICS.amz=[];DTC_IMAGES.clear();for(const u of thumbCache.values())URL.revokeObjectURL(u);thumbCache.clear();thumbPending.clear();thumbQueue.length=0;document.querySelectorAll('.pg').forEach(e=>{e.style.display='none';});document.getElementById('imgModal').style.display='none';document.getElementById('imgModalImg').removeAttribute('src');document.getElementById('dtcSignIn').hidden=false;document.getElementById('dtcSignOut').hidden=true;document.getElementById('dtcStatus').textContent='';document.getElementById('dtcImageStatus').textContent='';showLoading(false);}
-function signIn(){if(!window.google?.accounts?.oauth2){setAuthStatus('Google 인증 모듈 로딩 실패 또는 아직 로딩 중입니다. 다시 시도하세요.');return;}if(!tokenClient)tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,hd:'manyo.co.kr',callback:r=>{if(r.error){clearSession();setAuthStatus('인증 실패: '+r.error);return;}clearSession();accessToken=r.access_token;expiresAt=Date.now()+Number(r.expires_in||3600)*1000;document.getElementById('dtcSignIn').hidden=true;document.getElementById('dtcSignOut').hidden=false;setAuthStatus('인증 완료 · 데이터 조회 중');loadData();},error_callback:()=>setAuthStatus('로그인 창이 닫혔거나 차단되었습니다.')});tokenClient.requestAccessToken({prompt:'select_account'});}
+function clearSession(){dataReady=false;clearTimeout(expiryTimer);expiryTimer=null;authGeneration++;accessToken='';expiresAt=0;RAW.meta=[];RAW.amz=[];SOURCE_METRICS.meta=[];SOURCE_METRICS.amz=[];DTC_IMAGES.clear();for(const u of thumbCache.values())URL.revokeObjectURL(u);thumbCache.clear();thumbPending.clear();thumbQueue.length=0;document.querySelectorAll('.pg').forEach(e=>{e.style.display='none';});document.querySelectorAll('.nav-tab:not(a),.date-bar button,.date-bar input').forEach(e=>e.disabled=true);for(const id of ['pcards','psgrid','pdgrid','weeklyCharts','weeklyCreativeCharts','creativeTbody','adPagination','monthly-pills','weekPills','weekPillsWC','prodPills','wcProdPills','campaignFilter','creativeCreatorFilters','wcCreatorFilter'])document.getElementById(id)?.replaceChildren();for(const id of ['creatorMeta','productMeta','creativeMeta','weeklyMeta','weeklyCreativeMeta','reconcileSummary','loadError']){const e=document.getElementById(id);if(e)e.textContent='';}document.getElementById('reconcileSummary').hidden=true;document.getElementById('loadError').style.display='none';weeklyRenderGen++;weeklyCreativeRenderGen++;for(const chart of [tC,mC,...weeklyCharts,...weeklyCreativeCharts])chart?.destroy();tC=mC=null;weeklyCharts=[];weeklyCreativeCharts=[];curWeeks.clear();curWeeksWC.clear();document.getElementById('imgModal').style.display='none';document.getElementById('imgModalImg').removeAttribute('src');document.getElementById('dtcSignIn').hidden=false;document.getElementById('dtcSignOut').hidden=true;document.getElementById('dtcStatus').textContent='';document.getElementById('dtcImageStatus').textContent='';showLoading(false);}
+function signIn(){if(!window.google?.accounts?.oauth2){setAuthStatus('Google 인증 모듈 로딩 실패 또는 아직 로딩 중입니다. 다시 시도하세요.');return;}if(!tokenClient)tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,hd:'manyo.co.kr',callback:r=>{if(r.error){clearSession();setAuthStatus('인증 실패: '+r.error);return;}clearSession();accessToken=r.access_token;expiresAt=Date.now()+Number(r.expires_in||3600)*1000;expiryTimer=setTimeout(()=>{clearSession();setAuthStatus('인증 만료 · 다시 로그인하세요.');},Math.max(0,expiresAt-Date.now()));document.getElementById('dtcSignIn').hidden=true;document.getElementById('dtcSignOut').hidden=false;setAuthStatus('인증 완료 · 데이터 조회 중');loadData();},error_callback:()=>setAuthStatus('로그인 창이 닫혔거나 차단되었습니다.')});tokenClient.requestAccessToken({prompt:'select_account'});}
 function signOut(){const token=accessToken;clearSession();if(token)google.accounts.oauth2.revoke(token,()=>{});location.reload();}
 async function authorizedFetch(url){if(!accessToken||Date.now()>=expiresAt){clearSession();setAuthStatus('인증 만료 · 다시 로그인하세요.');throw Error('로그인 필요');}const generation=authGeneration;const res=await fetch(url,{headers:{Authorization:'Bearer '+accessToken},cache:'no-store',credentials:'omit',redirect:'error'});if(generation!==authGeneration)throw Error('세션 변경');if(res.status===401){clearSession();setAuthStatus('인증 만료 · 다시 로그인하세요.');throw Error('인증 만료');}if(!res.ok)throw Error('Google API HTTP '+res.status);return res;}
 async function loadData(){if(!accessToken){showLoading(false);setAuthStatus('회사 Google 계정으로 로그인하세요.');return;}showLoading(true);const generation=authGeneration;try{const url=new URL('https://sheets.googleapis.com/v4/spreadsheets/'+SHEET_ID+'/values:batchGet');url.searchParams.append('ranges','RAW!A:Y');url.searchParams.append('ranges',"'meta-ads-list-dtc'!A:L");url.searchParams.set('valueRenderOption','UNFORMATTED_VALUE');url.searchParams.set('dateTimeRenderOption','SERIAL_NUMBER');const res=await authorizedFetch(url.toString());const data=await res.json();if(generation!==authGeneration)return;loadImageRows(data.valueRanges[1].values||[]);loadRows(data.valueRanges[0].values||[]);setAuthStatus('인증 완료 · '+new Date().toLocaleString('ko-KR')+' 조회');observeThumbs();}catch(e){if(generation!==authGeneration)return;showLoading(false);const el=document.getElementById('loadError');el.style.display='block';el.textContent='데이터 로드 실패: '+e.message;setAuthStatus('데이터 조회 실패 · 권한 확인');}}
@@ -654,6 +655,7 @@ function updateMeta(){
 }
 
 function refresh(){
+  if(!dataReady)return;
   updateMeta();
   if(QA_VIEW)return;
   if(curPage==='creator'){renderPCards();renderTrend();renderMedia();}
@@ -691,6 +693,7 @@ function applyCustomRange(){
   refresh();
 }
 function goPage(pg,btn){
+  if(!dataReady)return;
   curPage=pg;
   document.querySelectorAll('.pg').forEach(x=>x.classList.remove('active'));
   document.querySelectorAll('.nav-tab').forEach(x=>x.classList.remove('active'));
@@ -722,7 +725,7 @@ function renderPCards(){
     const tc=(vdo?.clicks||0)+(img?.clicks||0);
     const vp=tc>0?Math.round((vdo?.clicks||0)/tc*100):0;
     return '<div class="pcard">'+
-      '<div class="ph"><div class="av" style="background:'+CB[p.person]+';color:'+CT[p.person]+'">'+p.person[0]+'</div>'+
+      '<div class="ph"><div class="av" style="background:'+CB[p.person]+';color:'+CT[p.person]+'">'+esc(p.person[0])+'</div>'+
       '<div><div class="pname">'+creatorDisplayName(p.person)+'</div><div class="prank">Rank #'+rank+' by '+rl[cM]+'</div></div></div>'+
       '<div class="srow">'+
       '<div class="st"><div class="stl">Clicks</div><div class="stv">'+f(p.clicks)+'</div></div>'+
@@ -823,7 +826,7 @@ function renderPSum(activeProducts=activeProductSetForPeriod()){
   const noAmz=isNoAmz();
   document.getElementById('psgrid').innerHTML=ps.map(p=>{
     return '<div class="pscard">'+
-      '<div class="psname" style="color:'+(PC[p.product]||'var(--text)')+'">'+(p.product||'—')+'</div>'+
+      '<div class="psname" style="color:'+(PC[p.product]||'var(--text)')+'">'+esc(p.product||'—')+'</div>'+
       '<div class="pml">Clicks</div><div class="pmv">'+f(p.clicks)+'</div>'+
       '<div class="pml">CTR</div><div class="pmv">'+fd(p.ctr)+'%</div>'+
       '<div class="pml">Spend</div><div class="pmv">₩'+f(p.spend)+'</div>'+
@@ -843,14 +846,14 @@ function renderPDGrid(activeProducts=activeProductSetForPeriod()){
     const rows=pp.filter(r=>r.product===prod);
     const vals=rows.map(r=>r[m]).filter(v=>v>0);
     const mx=vals.length?Math.max(...vals):1;
-    let html='<div class="pdcard"><div class="pdname"><span style="color:'+(PC[prod]||'var(--text)')+'">'+prod+'</span>'+
+    let html='<div class="pdcard"><div class="pdname"><span style="color:'+(PC[prod]||'var(--text)')+'">'+esc(prod)+'</span>'+
       '<span class="ptag">'+mLabels[m]+'</span></div>';
     rows.sort((a,b)=>b[m]-a[m]).forEach(function(r){
       const val=r[m]||0;
       const pct=mx>0&&val>0?Math.round(val/mx*100):0;
       let dv=m==='clicks'?f(val):(m==='ctr'||m==='roas')?(r[m]===null?'—':fd(val)+'%'):m==='purchases'?(val>0?val+'건':'—'):(val>0?'₩'+f(val):'—');
       html+='<div class="crow">'+
-        '<div class="clabel"><span class="cdot" style="background:'+C[r.person]+'"></span><span class="cname">'+r.person+'</span></div>'+
+        '<div class="clabel"><span class="cdot" style="background:'+C[r.person]+'"></span><span class="cname">'+esc(r.person)+'</span></div>'+
         '<div class="cbw"><div class="cbt"><div class="cbf" style="width:'+pct+'%;background:'+C[r.person]+'"></div></div></div>'+
         '<div class="cval" style="color:var(--text)">'+dv+'</div>'+
         '</div>';
@@ -970,13 +973,11 @@ function switchWCM(m,btn){
 }
 function renderWCProdPills(){
   const prods=['All',...new Set(RAW.meta.map(r=>r.product).filter(Boolean))];
-  document.getElementById('wcProdPills').innerHTML=prods.map(function(p){
-    const isActive=cFiltersWC.product===p;
+  const el=document.getElementById('wcProdPills');el.replaceChildren();prods.forEach(p=>{const isActive=cFiltersWC.product===p;
     const bg=isActive?(p==='All'?'var(--surface2)':(PB[p]||'var(--surface2)')):'transparent';
     const tc=isActive?(p==='All'?'var(--text)':(PT[p]||'var(--text)')):'var(--muted)';
     const bc=isActive?(p==='All'?'var(--text)':(PC[p]||'var(--text)')):'var(--border)';
-    return '<button class="prod-pill'+(isActive?' active':'')+'" style="background:'+bg+';color:'+tc+';border-color:'+bc+'" onclick="setWCFilter(\'product\',\''+p+'\',this)">'+p+'</button>';
-  }).join('');
+const b=document.createElement('button');b.className='prod-pill'+(isActive?' active':'');b.style.background=bg;b.style.color=tc;b.style.borderColor=bc;b.textContent=p;b.onclick=()=>setWCFilter('product',p,b);el.append(b);});
 }
 function setWCFilter(key,val,btn){
   cFiltersWC[key]=val;
@@ -1009,8 +1010,8 @@ function renderWeeklyCreativeCharts(){
       '<div style="flex:1;min-width:0;">'+
       '<div class="ctitle">'+
       '<span style="color:'+(PC[c.product]||'var(--text)')+'">'+esc(c.ad_name||'—')+'</span> '+
-      '<span class="ptag">'+c.product+'</span> '+
-      '<span class="pp" style="background:'+(CB[c.person]||'var(--surface2)')+';color:'+(CT[c.person]||'var(--muted)')+';margin-left:4px">'+c.person+'</span>'+
+      '<span class="ptag">'+esc(c.product)+'</span> '+
+      '<span class="pp" style="background:'+(CB[c.person]||'var(--surface2)')+';color:'+(CT[c.person]||'var(--muted)')+';margin-left:4px">'+esc(c.person)+'</span>'+
       ' — '+mLabels[cWCM]+' ('+rangeLabel+')'+
       '</div>'+
       '<div style="position:relative;width:100%;height:180px;"><canvas id="wcchart-'+i+'"></canvas></div>'+
@@ -1066,13 +1067,11 @@ function renderProdPills(){
   const prods=['All',...new Set(ads.map(a=>a.product).filter(Boolean))];
   // Reset a previously selected product if it was not active in the new period/campaign.
   if(!prods.includes(cFilters.product)){cFilters.product='All';adPage=0;}
-  document.getElementById('prodPills').innerHTML=prods.map(function(p){
-    const isActive=cFilters.product===p;
+  const el=document.getElementById('prodPills');el.replaceChildren();prods.forEach(p=>{const isActive=cFilters.product===p;
     const bg=isActive?(p==='All'?'var(--surface2)':(PB[p]||'var(--surface2)')):'transparent';
     const tc=isActive?(p==='All'?'var(--text)':(PT[p]||'var(--text)')):'var(--muted)';
     const bc=isActive?(p==='All'?'var(--text)':(PC[p]||'var(--text)')):'var(--border)';
-    return '<button class="prod-pill'+(isActive?' active':'')+'" style="background:'+bg+';color:'+tc+';border-color:'+bc+'" onclick="setProdFilter(\'' + p + '\',this)">'+p+'</button>';
-  }).join('');
+const b=document.createElement('button');b.className='prod-pill'+(isActive?' active':'');b.style.background=bg;b.style.color=tc;b.style.borderColor=bc;b.textContent=p;b.onclick=()=>setProdFilter(p,b);el.append(b);});
 }
 function setProdFilter(p,btn){cFilters.product=p;adPage=0;renderProdPills();renderCreativeTable();}
 
@@ -1172,7 +1171,7 @@ function goAdPage(p){adPage=p;renderCreativeTable();document.getElementById('cre
 
 window.checkTotals=function(){const d=D();return {total:d.total,integrity:d.integrity,ok:Object.values(d.integrity).every(v=>Math.abs(v)<0.005)};};
 
-clearSession();
+window.addEventListener("DOMContentLoaded",clearSession,{once:true});
 </script>
 
 <!-- Image modal -->
