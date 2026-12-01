@@ -208,7 +208,7 @@ tr:last-child td{border-bottom:none;}tr:hover td{background:var(--surface2);}
   <svg width="20" height="20" viewBox="0 0 20 20" fill="none" style="animation:spin 1s linear infinite">
     <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="2" stroke-dasharray="25 13" opacity=".6"/>
   </svg>
-<div style="max-width:1200px;margin:12px auto;padding:0 1.5rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="dtcFile" type="file" accept=".csv,text/csv" aria-label="RAW CSV"><input id="dtcURL" type="url" class="date-input" placeholder="승인된 RAW API URL" aria-label="RAW API URL"><button class="apply-btn" onclick="loadData()">Load RAW</button><span id="dtcStatus" class="note"></span><input id="dtcImageFile" type="file" accept=".csv,text/csv" aria-label="소재 이미지 목록 CSV"><input id="dtcImageURL" type="url" class="date-input" placeholder="승인된 이미지 목록 API URL"><button class="apply-btn" onclick="loadImageIndex()">Load Images</button><span id="dtcImageStatus" class="note"></span></div>
+<div style="max-width:1200px;margin:12px auto;padding:0 1.5rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span id="dtcStatus" class="note"></span><span id="dtcImageStatus" class="note"></span></div>
 </div>
 <div id="loadError" style="display:none;max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:#FAEEDA;border-radius:8px;font-size:13px;color:#633806;"></div>
 <div id="reconcileSummary" hidden style="max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:var(--surface2);border-radius:8px;font-size:13px;"></div>
@@ -411,10 +411,13 @@ function loadImageRows(data){
  for(const n of conflicts)map.delete(n);
  DTC_IMAGES=map;document.getElementById('dtcImageStatus').textContent='이미지 '+map.size+'개 · 충돌 '+conflicts.size+'개 제외';if(RAW.meta.length)refresh();
 }
-async function loadImageIndex(){
- try{const file=document.getElementById('dtcImageFile').files[0],url=document.getElementById('dtcImageURL').value.trim();if(!file&&!url)return;let t;if(file)t=await file.text();else{let u=new URL(url);if(u.protocol!=='https:')throw Error('HTTPS만 지원');let r=await fetch(u,{cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('HTTP '+r.status);t=await r.text();}loadImageRows(t.trim().startsWith('[')?JSON.parse(t):parseCSV(t));}catch(e){document.getElementById('dtcImageStatus').textContent='이미지 목록 로드 실패: '+e.message;}
-}
-function privateThumb(url){if(!url)return '';let id=url.match(/\/d\/([A-Za-z0-9_-]+)\/view$/)?.[1];if(!id)return '';return '<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" title="Google Drive에서 원본 열기"><img class="ad-thumb" loading="lazy" src="https://drive.google.com/thumbnail?id='+id+'&sz=w400" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden>Drive ↗</span></a>';}
+function privateThumb(url){if(!url)return '';let id=url.match(/\/d\/([A-Za-z0-9_-]+)\/view$/)?.[1];if(!id)return '';return '<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" title="Google Drive 원본 열기"><img class="ad-thumb dtc-private-thumb" data-file-id="'+id+'" alt=""><span>Drive ↗</span></a>';}
+const thumbCache=new Map(),thumbPending=new Map();
+let thumbActive=0;const thumbQueue=[];
+function pumpThumbs(){while(thumbActive<3&&thumbQueue.length){const id=thumbQueue.shift();thumbActive++;const done=value=>{thumbActive--;thumbCache.set(id,value||'');for(const img of thumbPending.get(id)||[]){if(value){img.src=value;img.nextElementSibling.hidden=true;}}thumbPending.delete(id);pumpThumbs();};google.script.run.withSuccessHandler(done).withFailureHandler(()=>done('')).getCreativeThumbnail(id);}}
+const thumbObserver=new IntersectionObserver(entries=>{for(const e of entries){if(!e.isIntersecting)continue;const img=e.target;thumbObserver.unobserve(img);const id=img.dataset.fileId;if(thumbCache.has(id)){const v=thumbCache.get(id);if(v){img.src=v;img.nextElementSibling.hidden=true;}continue;}if(thumbPending.has(id)){thumbPending.get(id).push(img);continue;}thumbPending.set(id,[img]);thumbQueue.push(id);pumpThumbs();}},{rootMargin:'150px'});
+function observeThumbs(){if(typeof google==='undefined'||!google.script?.run)return;document.querySelectorAll('.dtc-private-thumb:not([data-observed])').forEach(img=>{img.dataset.observed='1';thumbObserver.observe(img);});}
+new MutationObserver(observeThumbs).observe(document.body,{childList:true,subtree:true});
 
 const C={Lina:'#378ADD',Phoebe:'#D4537E',Sarah:'#1D9E75',Iris:'#9B59B6',Donnie:'#C47F17',Lia:'#0891B2',Seoyoon:'#D65F2E',Partner:'#5C6570'};
 const CB={Lina:'#E6F1FB',Phoebe:'#FBEAF0',Sarah:'#E1F5EE',Iris:'#F0E6F6',Donnie:'#FFF1D6',Lia:'#E0F7FA',Seoyoon:'#FCEDE5',Partner:'#EEF0F2'};
@@ -446,7 +449,7 @@ let RAW={meta:[],amz:[]};
 // Captured before identity parsing so reconciliation cannot hide parsing losses.
 const SOURCE_METRICS={meta:[],amz:[]};
 const CACHE_TTL=30*60*1000;
-function refreshDashboard(){loadData();loadImageIndex();}
+function refreshDashboard(){loadData();}
 let curPage='creator',cM='clicks',cPM='clicks';
 let dateMode='monthly',curMonth='2026-03',customFrom='',customTo='';
 let cFilters={person:'All',media:'All',product:'All',campaign:'All'};
@@ -504,12 +507,11 @@ function loadRows(data){
  document.getElementById('dtcStatus').textContent='Meta '+rows.length+'행 · 날짜 오류 '+bad+'행 제외 · 소재명 미분류 '+rows.filter(r=>r.person===UNCLASSIFIED).length+'행';
  refresh();
 }
-async function loadData(){
- const file=document.getElementById('dtcFile').files[0],url=document.getElementById('dtcURL').value.trim();
- if(!file&&!url){showLoading(false);document.getElementById('dtcStatus').textContent='RAW CSV를 선택하거나 승인된 RAW API URL을 입력하세요.';return;}
- try{showLoading(true);let t;if(file)t=await file.text();else{const u=new URL(url);if(u.protocol!=='https:')throw Error('HTTPS만 지원');const res=await fetch(u,{cache:'no-store',credentials:'omit'});if(!res.ok)throw Error('HTTP '+res.status);t=await res.text();}
- loadRows(t.trim().startsWith('[')?JSON.parse(t):parseCSV(t));
- }catch(e){showLoading(false);const el=document.getElementById('loadError');el.style.display='block';el.textContent='데이터 로드 실패: '+e.message;}
+function loadData(){
+ showLoading(true);
+ const fail=e=>{showLoading(false);const el=document.getElementById('loadError');el.style.display='block';el.textContent='데이터 로드 실패: '+(e.message||e);};
+ if(typeof google==='undefined'||!google.script||!google.script.run){fail(new Error('인증된 Apps Script 웹 앱에서 열어 주세요.'));return;}
+ google.script.run.withFailureHandler(fail).withSuccessHandler(data=>{try{loadImageRows(data.images);loadRows(data.raw);}catch(e){fail(e);}}).getDashboardData();
 }
 
 function showLoading(show){
@@ -1163,8 +1165,7 @@ function renderCreativeTable(){
 function goAdPage(p){adPage=p;renderCreativeTable();document.getElementById('creativeTable').scrollIntoView({behavior:'smooth'});}
 
 window.checkTotals=function(){const d=D();return {total:d.total,integrity:d.integrity,ok:Object.values(d.integrity).every(v=>Math.abs(v)<0.005)};};
-document.getElementById('dtcFile').addEventListener('change',loadData);
-document.getElementById('dtcImageFile').addEventListener('change',loadImageIndex);
+
 loadData();
 </script>
 
