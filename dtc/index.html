@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Meta Ads Dashboard</title>
+<title>US DTC Dashboard</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <style>
 :root{--lina:#378ADD;--phoebe:#D4537E;--sarah:#1D9E75;--iris:#9B59B6;--bg:#F7F6F2;--surface:#FFF;--surface2:#F1EFE8;--border:rgba(0,0,0,0.08);--text:#1a1a18;--muted:#888780;--radius:12px;--radius-sm:8px;}
@@ -158,6 +159,7 @@ tr:last-child td{border-bottom:none;}tr:hover td{background:var(--surface2);}
 </style>
 </head>
 <body>
+<div id="dtcAuth" style="max-width:1200px;margin:12px auto;padding:0 1.5rem"><button class="apply-btn" id="dtcSignIn" onclick="signIn()">Google 회사 계정 로그인</button> <button class="apply-btn" id="dtcSignOut" onclick="signOut()" hidden>로그아웃</button> <span id="dtcAuthStatus" role="status">회사 계정으로 로그인하세요.</span></div>
 
 <nav class="nav">
   <div class="nav-inner">
@@ -208,8 +210,8 @@ tr:last-child td{border-bottom:none;}tr:hover td{background:var(--surface2);}
   <svg width="20" height="20" viewBox="0 0 20 20" fill="none" style="animation:spin 1s linear infinite">
     <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="2" stroke-dasharray="25 13" opacity=".6"/>
   </svg>
-<div style="max-width:1200px;margin:12px auto;padding:0 1.5rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span id="dtcStatus" class="note"></span><span id="dtcImageStatus" class="note"></span></div>
 </div>
+<div style="max-width:1200px;margin:12px auto;padding:0 1.5rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span id="dtcStatus" class="note"></span><span id="dtcImageStatus" class="note"></span></div>
 <div id="loadError" style="display:none;max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:#FAEEDA;border-radius:8px;font-size:13px;color:#633806;"></div>
 <div id="reconcileSummary" hidden style="max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:var(--surface2);border-radius:8px;font-size:13px;"></div>
 <div id="attributionNotice" hidden style="display:none;max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:#FAEEDA;border-radius:8px;font-size:13px;color:#633806;"></div>
@@ -414,9 +416,9 @@ function loadImageRows(data){
 function privateThumb(url){if(!url)return '';let id=url.match(/\/d\/([A-Za-z0-9_-]+)\/view$/)?.[1];if(!id)return '';return '<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" title="Google Drive 원본 열기"><img class="ad-thumb dtc-private-thumb" data-file-id="'+id+'" alt=""><span>Drive ↗</span></a>';}
 const thumbCache=new Map(),thumbPending=new Map();
 let thumbActive=0;const thumbQueue=[];
-function pumpThumbs(){while(thumbActive<3&&thumbQueue.length){const id=thumbQueue.shift();thumbActive++;const done=value=>{thumbActive--;thumbCache.set(id,value||'');for(const img of thumbPending.get(id)||[]){if(value){img.src=value;img.nextElementSibling.hidden=true;}}thumbPending.delete(id);pumpThumbs();};google.script.run.withSuccessHandler(done).withFailureHandler(()=>done('')).getCreativeThumbnail(id);}}
+function pumpThumbs(){while(thumbActive<3&&thumbQueue.length&&accessToken){const id=thumbQueue.shift(),session=authGeneration;thumbActive++;(async()=>{let value='';try{const res=await authorizedFetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media&supportsAllDrives=true');const blob=await res.blob();if(!/^image\/(png|jpeg|webp|gif)$/.test(blob.type))throw Error('Invalid image');if(session===authGeneration)value=URL.createObjectURL(blob);}catch(e){}finally{thumbActive--;if(session===authGeneration){if(value)thumbCache.set(id,value);for(const img of thumbPending.get(id)||[]){if(value&&img.isConnected){img.src=value;img.nextElementSibling.hidden=true;}}thumbPending.delete(id);}pumpThumbs();}})();}}
 const thumbObserver=new IntersectionObserver(entries=>{for(const e of entries){if(!e.isIntersecting)continue;const img=e.target;thumbObserver.unobserve(img);const id=img.dataset.fileId;if(thumbCache.has(id)){const v=thumbCache.get(id);if(v){img.src=v;img.nextElementSibling.hidden=true;}continue;}if(thumbPending.has(id)){thumbPending.get(id).push(img);continue;}thumbPending.set(id,[img]);thumbQueue.push(id);pumpThumbs();}},{rootMargin:'150px'});
-function observeThumbs(){if(typeof google==='undefined'||!google.script?.run)return;document.querySelectorAll('.dtc-private-thumb:not([data-observed])').forEach(img=>{img.dataset.observed='1';thumbObserver.observe(img);});}
+function observeThumbs(){if(!accessToken)return;document.querySelectorAll('.dtc-private-thumb:not([data-observed])').forEach(img=>{img.dataset.observed='1';thumbObserver.observe(img);});}
 new MutationObserver(observeThumbs).observe(document.body,{childList:true,subtree:true});
 
 const C={Lina:'#378ADD',Phoebe:'#D4537E',Sarah:'#1D9E75',Iris:'#9B59B6',Donnie:'#C47F17',Lia:'#0891B2',Seoyoon:'#D65F2E',Partner:'#5C6570'};
@@ -507,12 +509,16 @@ function loadRows(data){
  document.getElementById('dtcStatus').textContent='Meta '+rows.length+'행 · 날짜 오류 '+bad+'행 제외 · 소재명 미분류 '+rows.filter(r=>r.person===UNCLASSIFIED).length+'행';
  refresh();
 }
-function loadData(){
- showLoading(true);
- const fail=e=>{showLoading(false);const el=document.getElementById('loadError');el.style.display='block';el.textContent='데이터 로드 실패: '+(e.message||e);};
- if(typeof google==='undefined'||!google.script||!google.script.run){fail(new Error('인증된 Apps Script 웹 앱에서 열어 주세요.'));return;}
- google.script.run.withFailureHandler(fail).withSuccessHandler(data=>{try{loadImageRows(data.images);loadRows(data.raw);}catch(e){fail(e);}}).getDashboardData();
-}
+const CLIENT_ID='1051553923132-3t6r5i68v5ee43cgjak07h3ibb30cd09.apps.googleusercontent.com';
+const SHEET_ID='10v_FoeIpq93l0ntxvb42CP1v1l9e_jMLa-SPu-GF73Y';
+const SCOPES='https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/drive.readonly';
+let accessToken='',authGeneration=0,expiresAt=0,tokenClient=null;
+function setAuthStatus(s){document.getElementById('dtcAuthStatus').textContent=s;}
+function clearSession(){authGeneration++;accessToken='';expiresAt=0;RAW.meta=[];RAW.amz=[];SOURCE_METRICS.meta=[];SOURCE_METRICS.amz=[];DTC_IMAGES.clear();for(const u of thumbCache.values())URL.revokeObjectURL(u);thumbCache.clear();thumbPending.clear();thumbQueue.length=0;document.querySelectorAll('.pg').forEach(e=>{e.style.display='none';});document.getElementById('imgModal').style.display='none';document.getElementById('imgModalImg').removeAttribute('src');document.getElementById('dtcSignIn').hidden=false;document.getElementById('dtcSignOut').hidden=true;document.getElementById('dtcStatus').textContent='';document.getElementById('dtcImageStatus').textContent='';showLoading(false);}
+function signIn(){if(!window.google?.accounts?.oauth2){setAuthStatus('Google 인증 모듈 로딩 실패 또는 아직 로딩 중입니다. 다시 시도하세요.');return;}if(!tokenClient)tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,hd:'manyo.co.kr',callback:r=>{if(r.error){clearSession();setAuthStatus('인증 실패: '+r.error);return;}clearSession();accessToken=r.access_token;expiresAt=Date.now()+Number(r.expires_in||3600)*1000;document.getElementById('dtcSignIn').hidden=true;document.getElementById('dtcSignOut').hidden=false;setAuthStatus('인증 완료 · 데이터 조회 중');loadData();},error_callback:()=>setAuthStatus('로그인 창이 닫혔거나 차단되었습니다.')});tokenClient.requestAccessToken({prompt:'select_account'});}
+function signOut(){const token=accessToken;clearSession();if(token)google.accounts.oauth2.revoke(token,()=>{});location.reload();}
+async function authorizedFetch(url){if(!accessToken||Date.now()>=expiresAt){clearSession();setAuthStatus('인증 만료 · 다시 로그인하세요.');throw Error('로그인 필요');}const generation=authGeneration;const res=await fetch(url,{headers:{Authorization:'Bearer '+accessToken},cache:'no-store',credentials:'omit',redirect:'error'});if(generation!==authGeneration)throw Error('세션 변경');if(res.status===401){clearSession();setAuthStatus('인증 만료 · 다시 로그인하세요.');throw Error('인증 만료');}if(!res.ok)throw Error('Google API HTTP '+res.status);return res;}
+async function loadData(){if(!accessToken){showLoading(false);setAuthStatus('회사 Google 계정으로 로그인하세요.');return;}showLoading(true);const generation=authGeneration;try{const url=new URL('https://sheets.googleapis.com/v4/spreadsheets/'+SHEET_ID+'/values:batchGet');url.searchParams.append('ranges','RAW!A:Y');url.searchParams.append('ranges',"'meta-ads-list-dtc'!A:L");url.searchParams.set('valueRenderOption','UNFORMATTED_VALUE');url.searchParams.set('dateTimeRenderOption','SERIAL_NUMBER');const res=await authorizedFetch(url.toString());const data=await res.json();if(generation!==authGeneration)return;loadImageRows(data.valueRanges[1].values||[]);loadRows(data.valueRanges[0].values||[]);setAuthStatus('인증 완료 · '+new Date().toLocaleString('ko-KR')+' 조회');observeThumbs();}catch(e){if(generation!==authGeneration)return;showLoading(false);const el=document.getElementById('loadError');el.style.display='block';el.textContent='데이터 로드 실패: '+e.message;setAuthStatus('데이터 조회 실패 · 권한 확인');}}
 
 function showLoading(show){
   document.getElementById('loadingBar').style.display=show?'flex':'none';
@@ -1166,7 +1172,7 @@ function goAdPage(p){adPage=p;renderCreativeTable();document.getElementById('cre
 
 window.checkTotals=function(){const d=D();return {total:d.total,integrity:d.integrity,ok:Object.values(d.integrity).every(v=>Math.abs(v)<0.005)};};
 
-loadData();
+clearSession();
 </script>
 
 <!-- Image modal -->
