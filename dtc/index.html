@@ -155,6 +155,7 @@ tr:last-child td{border-bottom:none;}tr:hover td{background:var(--surface2);}
 .rank-num{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;}
 .qa-view .nav,.qa-view .date-bar,.qa-view .pg,.qa-view #roasLogic,.qa-view #imgModal{display:none!important;}
 .qa-view body{min-height:0;}
+body:not(.qa-view) #dtcDiagnostics,body:not(.qa-view) #reconcileSummary{display:none!important;}
 .qa-view #reconcileSummary,.qa-view #attributionNotice,.qa-view #loadError{margin:8px auto;max-width:none;padding:12px;}
 </style>
 </head>
@@ -211,7 +212,7 @@ tr:last-child td{border-bottom:none;}tr:hover td{background:var(--surface2);}
     <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="2" stroke-dasharray="25 13" opacity=".6"/>
   </svg>
 </div>
-<div style="max-width:1200px;margin:12px auto;padding:0 1.5rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span id="dtcStatus" class="note"></span><span id="dtcImageStatus" class="note"></span></div>
+<div id="dtcDiagnostics" style="max-width:1200px;margin:12px auto;padding:0 1.5rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span id="dtcStatus" class="note"></span><span id="dtcImageStatus" class="note"></span></div>
 <div id="loadError" style="display:none;max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:#FAEEDA;border-radius:8px;font-size:13px;color:#633806;"></div>
 <div id="reconcileSummary" hidden style="max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:var(--surface2);border-radius:8px;font-size:13px;"></div>
 <div id="attributionNotice" hidden style="display:none;max-width:1200px;margin:1rem auto;padding:12px 1.5rem;background:#FAEEDA;border-radius:8px;font-size:13px;color:#633806;"></div>
