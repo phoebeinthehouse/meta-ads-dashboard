@@ -337,11 +337,11 @@ tr:last-child td{border-bottom:none;}tr:hover td{background:var(--surface2);}
       <table class="ad-tbl" id="creativeTable">
         <thead><tr id="creativeThead">
           <th style="width:36px;padding-left:14px">#</th>
-          <th onclick="setCS('ad_name',null)">Ad name <span class="sort-arrow">↕</span></th>
+          <th onclick="setCS('creative',null)">Ad name <span class="sort-arrow">↕</span></th>
           <th class="ad-thumb-cell"></th>
           <th>Creator</th>
           <th>Media</th>
-          <th onclick="setCS('impressions',null)">Impressions <span class="sort-arrow">↕</span></th><th onclick="setCS('views',null)">Views <span class="sort-arrow">↕</span></th><th onclick="setCS('clicks',null)">Clicks <span class="sort-arrow">↕</span></th>
+          <th onclick="setCS('clicks',null)">Clicks <span class="sort-arrow">↕</span></th>
           <th onclick="setCS('spend',null)">Spend <span class="sort-arrow">↕</span></th>
           <th onclick="setCS('ctr',null)">CTR <span class="sort-arrow">↕</span></th>
           <th onclick="setCS('cpc',null)">CPC <span class="sort-arrow">↕</span></th>
@@ -428,6 +428,8 @@ const PC={'GPG':'#7F77DD','PCO':'#1D9E75','BCA/BPD':'#D85A30','PCM':'#BA7517','G
 const PB={'GPG':'#EEEDFE','PCO':'#E1F5EE','BCA/BPD':'#FAECE7','PCM':'#FAEEDA','GS':'#FEF6E0','GSP':'#E8EFF9','OTC':'#E3F0FA','PCB':'#FBEAF0','AZO':'#E1F5EE','AZC':'#F0E6F6'};
 const PT={'GPG':'#3C3489','PCO':'#085041','BCA/BPD':'#993C1D','PCM':'#633806','GS':'#6E5003','GSP':'#2B4A7A','OTC':'#14395A','PCB':'#72243E','AZO':'#085041','AZC':'#5B2D6E'};
 const PEOPLE=['Lina','Sarah','Phoebe','Iris','Donnie','Lia','Seoyoon','Stella'];
+const CREATOR_CANONICAL=new Map([...PEOPLE,'Partner'].map(p=>[p.toLowerCase(),p]));
+function normalizeCreator(v){const p=String(v??'').trim();return CREATOR_CANONICAL.get(p.toLowerCase())||(p?p.charAt(0).toUpperCase()+p.slice(1).toLowerCase():UNCLASSIFIED);}
 const UNCLASSIFIED='미분류';
 function estimatedRoas(revenue,spend){return spend>0?revenue/spend*100:null;}
 function creatorDisplayName(person){return esc(person);}
@@ -493,7 +495,7 @@ function loadRows(data){
  const date=rawDate(r.date);if(!date){bad++;continue;}
  const name=String(r.ad??'').trim();const m=name.match(/^([^_]+)_(.+?)_(img|vdo)_(.+)_([^_]+)_(\d{6})$/i);
  const product=String(r.product??'').trim()||UNCLASSIFIED;
- rows.push({date,month:date.slice(0,7),product:product==='All'?'All (RAW)':product,raw_name:name,ad_name:name||'소재명 누락',identity_key:name||'소재명 누락',person:m?m[5]:UNCLASSIFIED,media:m?m[3].toLowerCase():null,target:m?m[2]:'',creative:m?m[4]:name,launch:m?m[6]:'',campaign_name:String(r.campaign??''),campaign_type:String(r.campaign??''),spend:rawNum(r.cost),impressions:rawNum(r.imp),clicks:rawNum(r.click),views:rawNum(r.view),purchases:rawNum(r.purchase),revenue:rawNum(r.sales)});
+ rows.push({date,month:date.slice(0,7),product:product==='All'?'All (RAW)':product,raw_name:name,ad_name:name||'소재명 누락',identity_key:name||'소재명 누락',person:m?normalizeCreator(m[5]):UNCLASSIFIED,media:m?m[3].toLowerCase():null,target:m?m[2]:'',creative:m?m[4]:name,launch:m?m[6]:'',campaign_name:String(r.campaign??''),campaign_type:String(r.campaign??''),spend:rawNum(r.cost),impressions:rawNum(r.imp),clicks:rawNum(r.click),views:rawNum(r.view),purchases:rawNum(r.purchase),revenue:rawNum(r.sales)});
  }
  if(!rows.length)throw Error('유효한 Meta 행 없음');
  RAW.meta=rows;RAW.amz=[];SOURCE_METRICS.meta=rows;SOURCE_METRICS.amz=[];
@@ -1112,7 +1114,7 @@ function renderCreativeTable(){
   if(cFilters.product!=='All')ads=ads.filter(a=>a.product===cFilters.product);
   if(cFilters.person!=='All')ads=ads.filter(a=>a.person===cFilters.person);
   if(cFilters.media!=='All')ads=ads.filter(a=>a.media===cFilters.media);
-  if(adNameSearch)ads=ads.filter(a=>a.ad_name&&a.ad_name.toLowerCase().includes(adNameSearch));
+  if(adNameSearch)ads=ads.filter(a=>String(a.creative||'').toLowerCase().includes(adNameSearch)||String(a.ad_name||'').toLowerCase().includes(adNameSearch));
   ads.sort(function(a,b){
     // An unavailable CVR stays below valid rates in both sort directions.
     if(cSort==='cvr'&&(a.cvr==null||b.cvr==null))return (a.cvr==null?1:0)-(b.cvr==null?1:0);
@@ -1121,7 +1123,7 @@ function renderCreativeTable(){
     return cSortDir*(av-bv);
   });
   if(!ads.length){
-    document.getElementById('creativeTbody').innerHTML='<tr><td colspan="'+(splitByCampaign?15:14)+'" class="no-data">해당 조건의 소재가 없어요.</td></tr>';
+    document.getElementById('creativeTbody').innerHTML='<tr><td colspan="'+(splitByCampaign?12:11)+'" class="no-data">해당 조건의 소재가 없어요.</td></tr>';
     document.getElementById('adPagination').innerHTML='';
     return;
   }
@@ -1137,12 +1139,12 @@ function renderCreativeTable(){
     var thumbHtml=privateThumb(thumbUrl);
     return '<tr>'+
       '<td style="padding-left:14px"><span class="rank-num" style="background:'+(i<3?rb[i]:'var(--surface2)')+';color:'+(i<3?rt[i]:'var(--muted)')+'">'+(i+1)+'</span></td>'+
-      '<td style="font-weight:600;max-width:200px;overflow:hidden;text-overflow:ellipsis" title="'+esc(a.ad_name||'')+'">'+esc(a.ad_name||'—')+'</td>'+
+      '<td style="font-weight:600;max-width:200px;overflow:hidden;text-overflow:ellipsis" title="'+esc(a.ad_name||'')+'">'+esc(a.creative||a.ad_name||'—')+'</td>'+
       '<td class="ad-thumb-cell">'+thumbHtml+'</td>'+
       '<td><span class="pp" style="background:'+(CB[a.person]||'var(--surface2)')+';color:'+(CT[a.person]||'var(--muted)')+'">'+esc((a.person==='Partner'&&a.ad_name)?a.ad_name:a.person)+'</span></td>'+
       (splitByCampaign?'<td style="font-size:12px;color:var(--muted)">'+esc(a.campaign_type||'—')+'</td>':'')+
       '<td>'+(a.media?'<span class="bdg '+(a.media==='vdo'?'bvdo':'bimg')+'">'+(a.media==='vdo'?'Video':'Image')+'</span>':'—')+'</td>'+
-      '<td>'+f(a.impressions)+'</td>'+'<td>'+f(a.views)+'</td>'+'<td style="font-weight:600">'+f(a.clicks)+'</td>'+
+      '<td style="font-weight:600">'+f(a.clicks)+'</td>'+
       '<td style="font-size:12px">₩'+f(a.spend)+'</td>'+
       '<td>'+fd(a.ctr)+'%</td>'+
       '<td>₩'+f(a.cpc)+'</td>'+
