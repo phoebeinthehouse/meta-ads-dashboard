@@ -131,7 +131,7 @@ tr:last-child td{border-bottom:none;}tr:hover td{background:var(--surface2);}
 .prod-pills{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:1.25rem;}
 .prod-pill{padding:6px 18px;border-radius:20px;font-size:13px;font-weight:600;cursor:pointer;border:.5px solid var(--border);background:transparent;color:var(--muted);font-family:inherit;transition:all .15s;}
 
-.ad-thumb{width:96px;height:96px;object-fit:cover;border-radius:6px;background:var(--surface2);display:block;}
+.dtc-thumb-btn{position:relative;border:0;padding:0;background:transparent;cursor:zoom-in;display:block;flex-shrink:0;width:96px;height:96px;}.dtc-thumb-status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px;}.ad-thumb{width:96px;height:96px;object-fit:cover;border-radius:6px;background:var(--surface2);display:block;}
 .ad-thumb-cell{width:106px;padding:6px 4px 6px 10px!important;}
 .pagination{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;padding:16px 12px;align-items:center;}
 .pg-btn{padding:6px 14px;border-radius:var(--radius-sm);font-size:13px;cursor:pointer;border:.5px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;font-weight:500;transition:all .15s;}
@@ -413,11 +413,32 @@ function loadImageRows(data){
  for(const n of conflicts)map.delete(n);
  DTC_IMAGES=map;document.getElementById('dtcImageStatus').textContent='이미지 '+map.size+'개 · 충돌 '+conflicts.size+'개 제외';if(RAW.meta.length)refresh();
 }
-function privateThumb(url){if(!url)return '';let id=url.match(/\/d\/([A-Za-z0-9_-]+)\/view$/)?.[1];if(!id)return '';return '<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" title="Google Drive 원본 열기"><img class="ad-thumb dtc-private-thumb" data-file-id="'+id+'" alt=""><span>Drive ↗</span></a>';}
+function privateThumb(url){
+ if(!url)return '';const id=url.match(/\/d\/([A-Za-z0-9_-]+)\/view$/)?.[1];if(!id)return '';
+ return '<button type="button" class="dtc-thumb-btn" data-file-id="'+id+'" onclick="openPrivateImage(this.dataset.fileId)" aria-label="소재 이미지 확대"><img class="ad-thumb dtc-private-thumb" data-file-id="'+id+'" alt=""><span class="dtc-thumb-status">Loading…</span></button>';
+}
 const thumbCache=new Map(),thumbPending=new Map();
-let thumbActive=0;const thumbQueue=[];
-function pumpThumbs(){while(thumbActive<3&&thumbQueue.length&&accessToken){const id=thumbQueue.shift(),session=authGeneration;thumbActive++;(async()=>{let value='';try{const res=await authorizedFetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media&supportsAllDrives=true');const blob=await res.blob();if(!/^image\/(png|jpeg|webp|gif)$/.test(blob.type))throw Error('Invalid image');if(session===authGeneration)value=URL.createObjectURL(blob);}catch(e){}finally{thumbActive--;if(session===authGeneration){if(value)thumbCache.set(id,value);for(const img of thumbPending.get(id)||[]){if(value&&img.isConnected){img.src=value;img.nextElementSibling.hidden=true;}}thumbPending.delete(id);}pumpThumbs();}})();}}
-const thumbObserver=new IntersectionObserver(entries=>{for(const e of entries){if(!e.isIntersecting)continue;const img=e.target;thumbObserver.unobserve(img);const id=img.dataset.fileId;if(thumbCache.has(id)){const v=thumbCache.get(id);if(v){img.src=v;img.nextElementSibling.hidden=true;}continue;}if(thumbPending.has(id)){thumbPending.get(id).push(img);continue;}thumbPending.set(id,[img]);thumbQueue.push(id);pumpThumbs();}},{rootMargin:'150px'});
+let thumbActive=0;const thumbQueue=[];let modalFileId='';
+function showThumb(img,value){if(!img.isConnected)return;if(value){img.src=value;img.nextElementSibling.hidden=true;}else{img.nextElementSibling.hidden=false;img.nextElementSibling.textContent='다시 시도';}}
+function showModalImage(value){const img=document.getElementById('imgModalImg'),status=document.getElementById('imgModalStatus');if(value){img.src=value;img.hidden=false;status.hidden=true;}else{img.hidden=true;status.hidden=false;status.textContent='이미지를 불러오지 못했습니다. 닫고 다시 시도하세요.';}}
+function closePrivateImage(){modalFileId='';const m=document.getElementById('imgModal');if(m)m.style.display='none';const img=document.getElementById('imgModalImg');if(img){img.removeAttribute('src');img.hidden=true;}}
+function openPrivateImage(id){if(!accessToken||!dataReady)return;modalFileId=id;const m=document.getElementById('imgModal'),img=document.getElementById('imgModalImg'),status=document.getElementById('imgModalStatus');img.removeAttribute('src');img.hidden=true;status.hidden=false;status.textContent='이미지 로딩 중…';m.style.display='flex';if(thumbCache.has(id)){showModalImage(thumbCache.get(id));return;}if(!thumbPending.has(id)){thumbPending.set(id,[]);thumbQueue.unshift(id);}else{const i=thumbQueue.indexOf(id);if(i>=0){thumbQueue.splice(i,1);thumbQueue.unshift(id);}}pumpThumbs();}
+function pumpThumbs(){
+ while(thumbActive<5&&thumbQueue.length&&accessToken){
+  const id=thumbQueue.shift(),session=authGeneration;
+  const targets=(thumbPending.get(id)||[]).filter(img=>img.isConnected);
+  if(!targets.length&&modalFileId!==id){thumbPending.delete(id);continue;}
+  thumbPending.set(id,targets);thumbActive++;
+  (async()=>{let value='';try{
+   const res=await authorizedFetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media&supportsAllDrives=true');const blob=await res.blob();
+   if(!/^image\/(png|jpeg|webp|gif)$/.test(blob.type))throw Error('Invalid image');
+   if(session===authGeneration)value=URL.createObjectURL(blob);
+  }catch(e){}finally{
+   thumbActive--;if(session===authGeneration){if(value)thumbCache.set(id,value);for(const img of thumbPending.get(id)||[])showThumb(img,value);thumbPending.delete(id);if(modalFileId===id)showModalImage(value);}pumpThumbs();
+  }})();
+ }
+}
+const thumbObserver=new IntersectionObserver(entries=>{for(const e of entries){if(!e.isIntersecting)continue;const img=e.target;thumbObserver.unobserve(img);if(!img.isConnected)continue;const id=img.dataset.fileId;if(thumbCache.has(id)){showThumb(img,thumbCache.get(id));continue;}if(thumbPending.has(id)){thumbPending.get(id).push(img);continue;}thumbPending.set(id,[img]);thumbQueue.push(id);}pumpThumbs();},{rootMargin:'300px'});
 function observeThumbs(){if(!accessToken)return;document.querySelectorAll('.dtc-private-thumb:not([data-observed])').forEach(img=>{img.dataset.observed='1';thumbObserver.observe(img);});}
 new MutationObserver(observeThumbs).observe(document.body,{childList:true,subtree:true});
 
@@ -517,7 +538,7 @@ const SHEET_ID='10v_FoeIpq93l0ntxvb42CP1v1l9e_jMLa-SPu-GF73Y';
 const SCOPES='https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/drive.readonly';
 let accessToken='',authGeneration=0,expiresAt=0,tokenClient=null,expiryTimer=null,dataReady=false;
 function setAuthStatus(s){document.getElementById('dtcAuthStatus').textContent=s;}
-function clearSession(){dataReady=false;clearTimeout(expiryTimer);expiryTimer=null;authGeneration++;accessToken='';expiresAt=0;RAW.meta=[];RAW.amz=[];SOURCE_METRICS.meta=[];SOURCE_METRICS.amz=[];DTC_IMAGES.clear();for(const u of thumbCache.values())URL.revokeObjectURL(u);thumbCache.clear();thumbPending.clear();thumbQueue.length=0;document.querySelectorAll('.pg').forEach(e=>{e.style.display='none';});document.querySelectorAll('.nav-tab:not(a),.date-bar button,.date-bar input').forEach(e=>e.disabled=true);for(const id of ['pcards','psgrid','pdgrid','weeklyCharts','weeklyCreativeCharts','creativeTbody','adPagination','monthly-pills','weekPills','weekPillsWC','prodPills','wcProdPills','campaignFilter','creativeCreatorFilters','wcCreatorFilter'])document.getElementById(id)?.replaceChildren();for(const id of ['creatorMeta','productMeta','creativeMeta','weeklyMeta','weeklyCreativeMeta','reconcileSummary','loadError']){const e=document.getElementById(id);if(e)e.textContent='';}document.getElementById('reconcileSummary').hidden=true;document.getElementById('loadError').style.display='none';weeklyRenderGen++;weeklyCreativeRenderGen++;for(const chart of [tC,mC,...weeklyCharts,...weeklyCreativeCharts])chart?.destroy();tC=mC=null;weeklyCharts=[];weeklyCreativeCharts=[];curWeeks.clear();curWeeksWC.clear();document.getElementById('imgModal').style.display='none';document.getElementById('imgModalImg').removeAttribute('src');document.getElementById('dtcSignIn').hidden=false;document.getElementById('dtcSignOut').hidden=true;document.getElementById('dtcStatus').textContent='';document.getElementById('dtcImageStatus').textContent='';showLoading(false);}
+function clearSession(){dataReady=false;clearTimeout(expiryTimer);expiryTimer=null;authGeneration++;accessToken='';expiresAt=0;RAW.meta=[];RAW.amz=[];SOURCE_METRICS.meta=[];SOURCE_METRICS.amz=[];DTC_IMAGES.clear();for(const u of thumbCache.values())URL.revokeObjectURL(u);thumbCache.clear();thumbPending.clear();thumbQueue.length=0;thumbObserver.disconnect();closePrivateImage();document.querySelectorAll('.pg').forEach(e=>{e.style.display='none';});document.querySelectorAll('.nav-tab:not(a),.date-bar button,.date-bar input').forEach(e=>e.disabled=true);for(const id of ['pcards','psgrid','pdgrid','weeklyCharts','weeklyCreativeCharts','creativeTbody','adPagination','monthly-pills','weekPills','weekPillsWC','prodPills','wcProdPills','campaignFilter','creativeCreatorFilters','wcCreatorFilter'])document.getElementById(id)?.replaceChildren();for(const id of ['creatorMeta','productMeta','creativeMeta','weeklyMeta','weeklyCreativeMeta','reconcileSummary','loadError']){const e=document.getElementById(id);if(e)e.textContent='';}document.getElementById('reconcileSummary').hidden=true;document.getElementById('loadError').style.display='none';weeklyRenderGen++;weeklyCreativeRenderGen++;for(const chart of [tC,mC,...weeklyCharts,...weeklyCreativeCharts])chart?.destroy();tC=mC=null;weeklyCharts=[];weeklyCreativeCharts=[];curWeeks.clear();curWeeksWC.clear();document.getElementById('imgModal').style.display='none';document.getElementById('imgModalImg').removeAttribute('src');document.getElementById('dtcSignIn').hidden=false;document.getElementById('dtcSignOut').hidden=true;document.getElementById('dtcStatus').textContent='';document.getElementById('dtcImageStatus').textContent='';showLoading(false);}
 function signIn(){if(!window.google?.accounts?.oauth2){setAuthStatus('Google 인증 모듈 로딩 실패 또는 아직 로딩 중입니다. 다시 시도하세요.');return;}if(!tokenClient)tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,hd:'manyo.co.kr',callback:r=>{if(r.error){clearSession();setAuthStatus('인증 실패: '+r.error);return;}clearSession();accessToken=r.access_token;expiresAt=Date.now()+Number(r.expires_in||3600)*1000;expiryTimer=setTimeout(()=>{clearSession();setAuthStatus('인증 만료 · 다시 로그인하세요.');},Math.max(0,expiresAt-Date.now()));document.getElementById('dtcSignIn').hidden=true;document.getElementById('dtcSignOut').hidden=false;setAuthStatus('인증 완료 · 데이터 조회 중');loadData();},error_callback:()=>setAuthStatus('로그인 창이 닫혔거나 차단되었습니다.')});tokenClient.requestAccessToken({prompt:'select_account'});}
 function signOut(){const token=accessToken;clearSession();if(token)google.accounts.oauth2.revoke(token,()=>{});location.reload();}
 async function authorizedFetch(url){if(!accessToken||Date.now()>=expiresAt){clearSession();setAuthStatus('인증 만료 · 다시 로그인하세요.');throw Error('로그인 필요');}const generation=authGeneration;const res=await fetch(url,{headers:{Authorization:'Bearer '+accessToken},cache:'no-store',credentials:'omit',redirect:'error'});if(generation!==authGeneration)throw Error('세션 변경');if(res.status===401){clearSession();setAuthStatus('인증 만료 · 다시 로그인하세요.');throw Error('인증 만료');}if(!res.ok)throw Error('Google API HTTP '+res.status);return res;}
@@ -1177,13 +1198,11 @@ window.addEventListener("DOMContentLoaded",clearSession,{once:true});
 </script>
 
 <!-- Image modal -->
-<div id="imgModal" onclick="this.style.display='none'" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;cursor:zoom-out;align-items:center;justify-content:center;">
-  <img id="imgModalImg" style="max-width:90vw;max-height:90vh;border-radius:10px;object-fit:contain;box-shadow:0 8px 40px rgba(0,0,0,.5);">
+<div id="imgModal" role="dialog" aria-label="소재 이미지 확대" onclick="closePrivateImage()" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;cursor:zoom-out;align-items:center;justify-content:center;">
+  <span id="imgModalStatus" style="color:white;font-size:14px">이미지 로딩 중…</span>
+  <img id="imgModalImg" hidden style="max-width:90vw;max-height:90vh;border-radius:10px;object-fit:contain;box-shadow:0 8px 40px rgba(0,0,0,.5);">
 </div>
-<script>function openImg(u){
-  document.getElementById('imgModalImg').src=u.replace(/=s\d+$/,'=s0');
-  document.getElementById('imgModal').style.display='flex';
-}</script>
+<script>document.addEventListener('keydown',e=>{if(e.key==='Escape')closePrivateImage();});</script>
 <footer id="roasLogic" class="note" style="max-width:1200px;margin:0 auto;padding:0 1.5rem 1.5rem;">
   <p class="creative-cvr-note">CVR = RAW 구매 ÷ 클릭 × 100 · 분모 0: —</p>
   <p>ROAS = RAW 매출 ÷ 광고비 × 100 (보정 없음). 금액은 RAW 통화 기준.</p>
